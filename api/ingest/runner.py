@@ -1,0 +1,96 @@
+# api/ingest/runner.py
+from sqlalchemy.orm import Session
+from models import Sport, Team, Result
+from scoring import points_for_placement
+# from ingest.bracket import fetch_bracket
+from ingest.f1 import fetch_f1_standings
+from ingest.golf import fetch_golf_aggregate
+from ingest.tennis import fetch_tennis_aggregate
+from ingest.nhl import fetch_nhl_bracket
+from ingest.nba import fetch_nba_bracket
+from ingest.mlb import fetch_mlb_bracket
+from ingest.ncaam import fetch_ncaam_bracket
+from ingest.cfb import fetch_cfb_bracket
+
+
+def match_team(name: str, sport_id: int, db: Session) -> Team | None:
+    """
+    Tries to find a team by exact name first, then partial match.
+    Prints a warning if no match found — means your CSV name doesn't
+    match what ESPN returned.
+    """
+    team = db.query(Team).filter_by(name=name, sport_id=sport_id).first()
+    if not team:
+        # try partial match (e.g. ESPN says "Boston Celtics" but CSV has "Celtics")
+        team = db.query(Team).filter(
+            Team.sport_id == sport_id,
+            Team.name.ilike(f"%{name.split()[-1]}%")
+        ).first()
+    if not team:
+        print(f"  ⚠ No DB match for: '{name}' (sport_id={sport_id})")
+    return team
+
+
+def upsert_result(team: Team, sport: Sport, placement: int, db: Session):
+    from scoring import points_for_placement
+    points = points_for_placement(placement)
+    result = db.query(Result).filter_by(team_id=team.id, sport_id=sport.id).first()
+    if result:
+        result.placement = placement
+        result.points    = points
+    else:
+        result = Result(team_id=team.id, sport_id=sport.id, placement=placement, points=points)
+        db.add(result)
+    print(f"  ✓ {team.name}: {placement} place → {points} pts")
+
+
+def ingest_sport(slug: str, db: Session):
+    sport = db.query(Sport).filter_by(slug=slug).first()
+    if not sport:
+        print(f"Sport '{slug}' not found in DB")
+        return
+
+    print(f"\nIngesting {sport.name}...")
+
+    if sport.scoring_type.value == "bracket":
+        if slug == "nhl":
+            placements = fetch_nhl_bracket(sport.season_year)
+        elif slug == "nba":
+            placements = fetch_nba_bracket(sport.season_year)
+        elif slug == "mlb":
+            placements = fetch_mlb_bracket(sport.season_year)
+        elif slug == "ncaam":
+            placements = fetch_ncaam_bracket(sport.season_year)
+        elif slug == "cfb":
+            placements = fetch_cfb_bracket(sport.season_year)
+        else:
+            placements = fetch_bracket(slug, sport.season_year)
+    elif sport.scoring_type.value == "f1":
+        placements = fetch_f1_standings(sport.season_year)
+    elif sport.scoring_type.value == "golf":
+        placements = fetch_golf_aggregate(sport.season_year)
+    elif sport.scoring_type.value == "tennis":
+        placements = fetch_tennis_aggregate(sport.season_year)
+    else:
+        print(f"Unknown scoring type: {sport.scoring_type}")
+        return
+
+    if not placements:
+        print(f"  No results yet — season may be in progress or not started.")
+        return
+
+    for name, placement in placements.items():
+        team = match_team(name, sport.id, db)
+        if team:
+            upsert_result(team, sport, placement, db)
+
+    db.commit()
+    print(f"  Done.")
+
+
+def ingest_all(db: Session):
+    for slug in ["nhl", "nba", "nfl", "mlb", "ncaam", "cfb", "f1", "golf", "tennis"]:
+        try:
+            ingest_sport(slug, db)
+        except Exception as e:
+            print(f"  ✗ {slug} failed: {e}")

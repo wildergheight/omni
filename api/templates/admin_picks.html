@@ -1,0 +1,122 @@
+<!-- api/templates/admin_picks.html -->
+{% extends "base.html" %}
+{% block title %}{{ drafter.name }} Picks — Admin{% endblock %}
+
+{% block content %}
+<div style="margin-bottom:0.25rem">
+  <a href="/admin" style="color:var(--muted);font-size:0.75rem;letter-spacing:0.06em;
+      text-transform:uppercase;text-decoration:none">← Back to Admin</a>
+</div>
+
+<div class="page-title">{{ drafter.name }}</div>
+<div class="page-subtitle">{{ league.name }} &mdash; Manage Picks</div>
+
+<!-- Current picks -->
+<div style="margin-bottom:2rem">
+  <div style="font-family:var(--font-display);font-size:1.1rem;font-weight:600;
+      letter-spacing:0.04em;text-transform:uppercase;margin-bottom:0.75rem">
+    Current Picks
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Sport</th>
+          <th>Team / Player</th>
+          <th>Points</th>
+          <th>Flex</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for pick in picks %}
+        <tr>
+          <td><span class="badge badge-pending">{{ pick.slug|upper }}</span></td>
+          <td style="font-family:var(--font-display);font-size:1rem;font-weight:600">
+            {{ pick.team }}
+          </td>
+          <td style="font-family:var(--font-display);
+              color:{% if pick.points > 0 %}var(--accent){% else %}var(--muted){% endif %}">
+            {% if pick.points > 0 %}+{{ pick.points|int }}{% else %}—{% endif %}
+          </td>
+          <td style="color:var(--muted);font-size:0.8rem">
+            {{ "Yes" if pick.is_flex else "—" }}
+          </td>
+          <td style="text-align:right">
+            <form method="post" action="/admin/picks/{{ pick.id }}/delete"
+                onsubmit="return confirm('Remove {{ pick.team }} from {{ drafter.name }}?')">
+              <input type="hidden" name="drafter_id" value="{{ drafter.id }}">
+              <button type="submit" class="btn-sm btn-danger">Remove</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="empty">No picks yet</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Add pick -->
+<div>
+  <div style="font-family:var(--font-display);font-size:1.1rem;font-weight:600;
+      letter-spacing:0.04em;text-transform:uppercase;margin-bottom:0.75rem">
+    Add Pick
+  </div>
+
+  <form method="post" action="/admin/drafters/{{ drafter.id }}/picks/add"
+      style="display:flex;flex-direction:column;gap:0.75rem;max-width:400px">
+
+    <!-- Sport selector drives team dropdown -->
+    <div>
+      <label style="font-size:0.7rem;color:var(--muted);text-transform:uppercase;
+          letter-spacing:0.06em;display:block;margin-bottom:0.3rem">Sport</label>
+      <select id="sport-select" class="input-sm" style="width:100%" onchange="filterTeams()">
+        {% for slug, data in teams_by_sport.items() %}
+          <option value="{{ slug }}">{{ data.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div>
+      <label style="font-size:0.7rem;color:var(--muted);text-transform:uppercase;
+          letter-spacing:0.06em;display:block;margin-bottom:0.3rem">Team / Player</label>
+      <select id="team-select" name="team_id" class="input-sm" style="width:100%">
+        {% for slug, data in teams_by_sport.items() %}
+          {% for team in data.teams %}
+            <option value="{{ team.id }}" data-sport="{{ slug }}">{{ team.name }}</option>
+          {% endfor %}
+        {% endfor %}
+      </select>
+    </div>
+
+    <div style="display:flex;align-items:center;gap:0.5rem">
+      <input type="checkbox" name="is_flex" id="is_flex" value="true"
+          style="accent-color:var(--accent)">
+      <label for="is_flex" style="font-size:0.8rem;color:var(--muted)">Flex pick</label>
+    </div>
+
+    <button type="submit" class="btn" style="align-self:flex-start">+ Add Pick</button>
+  </form>
+</div>
+
+<script>
+function filterTeams() {
+  const sport = document.getElementById('sport-select').value;
+  const options = document.querySelectorAll('#team-select option');
+  let first = true;
+  options.forEach(opt => {
+    const show = opt.dataset.sport === sport;
+    opt.style.display = show ? '' : 'none';
+    if (show && first) {
+      opt.selected = true;
+      first = false;
+    }
+  });
+}
+// run on load to filter to first sport
+filterTeams();
+</script>
+{% endblock %}

@@ -1,0 +1,82 @@
+<!-- api/templates/drafter.html -->
+{% extends "base.html" %}
+{% block title %}{{ drafter.name }} — Omni Fantasy{% endblock %}
+
+{% block content %}
+<div style="margin-bottom:0.25rem">
+  <a href="/standings" style="color:var(--muted);font-size:0.75rem;letter-spacing:0.06em;text-transform:uppercase;text-decoration:none">
+    ← Back to Standings
+  </a>
+</div>
+
+<div class="page-title">{{ drafter.name }}</div>
+<div class="page-subtitle">{{ league.name }} &mdash; {{ league.season_year }} Season &mdash; {{ total_points|int }} pts total</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Sport</th>
+        <th>Team / Player</th>
+        <th>Status</th>
+        <th style="text-align:right">Points</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for pick in picks %}
+      <tr>
+        <td>
+          <span class="badge badge-pending">{{ pick.sport }}</span>
+        </td>
+        <td>
+          <span style="font-family:var(--font-display);font-size:1.05rem;font-weight:600">
+            {{ pick.team }}
+          </span>
+          {% if pick.is_flex %}
+            <span class="badge" style="background:#1e293b;color:#64748b;margin-left:0.4rem">FLEX</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if pick.is_complete %}
+            {% if pick.placement %}
+              <span class="badge badge-complete">{{ pick.placement_label }}</span>
+            {% else %}
+              <span class="badge badge-pending">Did not place</span>
+            {% endif %}
+          {% elif pick.placement %}
+            <span class="badge badge-live">{{ pick.placement_label }} (live)</span>
+          {% else %}
+            <span class="badge badge-pending">Pending</span>
+          {% endif %}
+        </td>
+        <td style="text-align:right">
+          {% if pick.points > 0 %}
+            <span style="font-family:var(--font-display);font-size:1.1rem;font-weight:700;
+              color:{% if pick.is_complete %}var(--accent){% else %}#3b82f6{% endif %}">
+              +{{ pick.points|int }}
+            </span>
+          {% else %}
+            <span style="color:var(--muted)">—</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+
+      <!-- Summary row -->
+      <tr style="border-top:2px solid var(--border);background:var(--surface)">
+        <td colspan="3" style="font-family:var(--font-display);font-size:0.8rem;
+            letter-spacing:0.06em;text-transform:uppercase;color:var(--muted);padding:0.75rem 1rem">
+          Total
+        </td>
+        <td style="text-align:right;padding:0.75rem 1rem">
+          <span style="font-family:var(--font-display);font-size:1.3rem;
+              font-weight:700;color:var(--accent)">
+            {{ total_points|int }}
+          </span>
+          <span style="font-size:0.65rem;color:var(--muted);margin-left:0.2rem">pts</span>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,51 @@
+<!-- api/templates/schedule.html -->
+{% extends "base.html" %}
+{% block title %}Schedule — Omni Fantasy{% endblock %}
+
+{% block content %}
+<div class="page-title">Schedule</div>
+<div class="page-subtitle">Key events across all sports</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Sport</th>
+        <th>Event</th>
+        <th>Dates</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for event in schedule %}
+      <tr>
+        <td>
+          <span class="badge badge-pending">{{ event.slug|upper }}</span>
+        </td>
+        <td>
+          <span style="font-family:var(--font-display);font-size:1.05rem;font-weight:600">
+            {{ event.event }}
+          </span>
+        </td>
+        <td style="color:var(--muted);font-size:0.8rem">
+          {% if event.start == event.end %}
+            {{ event.start.strftime('%b %d, %Y') }}
+          {% else %}
+            {{ event.start.strftime('%b %d') }} — {{ event.end.strftime('%b %d, %Y') }}
+          {% endif %}
+        </td>
+        <td>
+          {% if event.status == 'live' %}
+            <span class="badge badge-live">● Live</span>
+          {% elif event.status == 'complete' %}
+            <span class="badge badge-complete">✓ Complete</span>
+          {% else %}
+            <span class="badge badge-pending">Upcoming</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,33 @@
+# docker-compose.yml
+services:
+
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql  # runs once on first start
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $POSTGRES_USER"]
+      interval: 10s
+      retries: 5
+
+  api:
+    build:
+      context: ./api          # builds from your Dockerfile
+      args:
+        PUID: ${PUID:-1000}
+        PGID: ${PGID:-1000}
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "4545:8000"       # remove this once Caddy is wired up
+    # ensure the service runs as the non-root user created at build-time
+    user: "${PUID:-1000}:${PGID:-1000}"
+    depends_on:
+      db:
+        condition: service_healthy  # waits for postgres to be ready
+
+volumes:
+  postgres_data:

@@ -1,0 +1,10 @@
+name,slug,scoring_type,season_year
+NHL,nhl,bracket,2027
+NFL,nfl,bracket,2026
+MLB,mlb,bracket,2026
+NBA,nba,bracket,2027
+Golf (Majors),golf,golf,2026
+Tennis (ATP),tennis,tennis,2026
+NCAAM,ncaam,bracket,2027
+CFB,cfb,bracket,2026
+F1,f1,f1,2026

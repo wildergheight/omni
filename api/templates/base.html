@@ -1,0 +1,24 @@
+<!-- api/templates/base.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Omni Fantasy{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <nav>
+    <a href="/" class="logo">Omni Fantasy</a>
+    <a href="/standings" {% if active == 'standings' %}class="active"{% endif %}>Standings</a>
+    <a href="/drafters" {% if active == 'drafters' %}class="active"{% endif %}>Drafters</a>
+    <a href="/schedule" {% if active == 'schedule' %}class="active"{% endif %}>Schedule</a>
+    <a href="/sports" {% if active == 'sports' %}class="active"{% endif %}>Sports</a>
+    <a href="/admin" {% if active == 'admin' %}class="active"{% endif %}>Admin</a>
+  </nav>
+  <div class="container">
+    {% block content %}{% endblock %}
+  </div>
+</body>
+</html>

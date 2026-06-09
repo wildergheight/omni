@@ -1,0 +1,53 @@
+<!-- api/templates/standings.html -->
+{% extends "base.html" %}
+{% block title %}Standings — Omni Fantasy{% endblock %}
+
+{% block content %}
+<div class="page-title">Standings</div>
+<div class="page-subtitle">{{ league.name }} &mdash; {{ league.season_year }} Season</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th style="width:3rem">#</th>
+        <th>Drafter</th>
+        <th>Teams</th>
+        <th style="text-align:right">Points</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for entry in standings %}
+      <tr>
+        <td class="rank rank-{{ loop.index }}">{{ loop.index }}</td>
+        <td>
+          <div class="drafter-name">
+            <a href="/drafters/{{ entry.drafter_id }}">{{ entry.drafter }}</a>
+          </div>
+        </td>
+        <td>
+          <div class="picks">
+            {% for pick in entry.picks %}
+            <span class="pick-pill {% if pick.points > 0 %}{% if pick.is_complete %}scored{% else %}scored-live{% endif %}{% endif %}">
+              <span class="sport-tag">{{ pick.sport_abbrev }}</span>
+              <span class="team-name">{{ pick.team }}</span>
+              {% if pick.points > 0 %}
+                <span style="color:var(--accent);font-size:0.65rem">+{{ pick.points|int }}</span>
+              {% endif %}
+            </span>
+            {% endfor %}
+          </div>
+        </td>
+        <td class="points">
+          {{ entry.total_points|int }}
+          <div class="pts-label">pts</div>
+        </td>
+      </tr>
+      {% endfor %}
+      {% if not standings %}
+      <tr><td colspan="4" class="empty">No results yet — check back after the first event.</td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

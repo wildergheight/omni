@@ -1,0 +1,10 @@
+# api/requirements.txt
+fastapi
+uvicorn
+psycopg2-binary
+sqlalchemy
+httpx
+python-dotenv
+jinja2
+python-multipart
+itsdangerous

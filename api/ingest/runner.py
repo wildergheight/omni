@@ -70,7 +70,8 @@ def ingest_sport(slug: str, db: Session):
     elif sport.scoring_type.value == "golf":
         placements = fetch_golf_aggregate(sport.season_year)
     elif sport.scoring_type.value == "tennis":
-        placements = fetch_tennis_aggregate(sport.season_year)
+        print("  Tennis: manual entry only — use admin page")
+        return
     else:
         print(f"Unknown scoring type: {sport.scoring_type}")
         return
@@ -89,7 +90,7 @@ def ingest_sport(slug: str, db: Session):
 
 
 def ingest_all(db: Session):
-    for slug in ["nhl", "nba", "nfl", "mlb", "ncaam", "cfb", "f1", "golf", "tennis"]:
+    for slug in ["nhl", "nba", "nfl", "mlb", "ncaam", "cfb", "f1", "golf"]:
         try:
             ingest_sport(slug, db)
         except Exception as e:

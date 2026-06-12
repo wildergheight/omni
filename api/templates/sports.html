@@ -1,0 +1,116 @@
+<!-- api/templates/sports.html -->
+{% extends "base.html" %}
+{% block title %}Sports — Omni Fantasy{% endblock %}
+
+{% block content %}
+<div class="page-title">Sports</div>
+<div class="page-subtitle">Top 8 results and draft coverage</div>
+
+<!-- Sport selector -->
+<div style="margin-bottom:1.5rem;display:flex;gap:0.5rem;flex-wrap:wrap">
+  {% for sport in sports %}
+  <a href="/sports?sport_slug={{ sport.slug }}"
+      style="padding:0.3rem 0.75rem;border-radius:4px;font-size:0.75rem;
+             letter-spacing:0.06em;text-transform:uppercase;text-decoration:none;
+             border:1px solid {% if selected and sport.slug == selected.slug %}var(--accent){% else %}var(--border){% endif %};
+             color:{% if selected and sport.slug == selected.slug %}var(--accent){% else %}var(--muted){% endif %};
+             background:{% if selected and sport.slug == selected.slug %}var(--accent-dim){% else %}transparent{% endif %}">
+    {{ sport.name }}
+  </a>
+  {% endfor %}
+</div>
+
+{% if selected %}
+<div style="margin-bottom:0.5rem;display:flex;align-items:center;gap:0.75rem">
+  <span style="font-family:var(--font-display);font-size:1.3rem;font-weight:700">
+    {{ selected.name }}
+  </span>
+  <span style="font-size:0.75rem;color:var(--muted)">{{ selected.season_year }}</span>
+  {% if sport_status == "complete" %}
+    <span class="badge badge-complete">Final</span>
+  {% elif sport_status == "live" %}
+    <span class="badge badge-live">In Progress</span>
+  {% else %}
+    <span class="badge badge-pending">Not Started</span>
+  {% endif %}
+</div>
+
+{% if results %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th style="width:3rem">Finish</th>
+        <th>Team / Player</th>
+        <th>Drafted By</th>
+        <th style="text-align:right">Points</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in results %}
+      <tr style="{% if not r.drafter %}opacity:0.5{% endif %}">
+        <td>
+          <span style="font-family:var(--font-display);font-size:1.1rem;font-weight:700;
+              color:{% if r.placement == 1 %}var(--accent){% elif r.placement == 2 %}#9ca3af{% else %}var(--muted){% endif %}">
+            {{ r.placement_label }}
+          </span>
+        </td>
+        <td>
+          <span style="font-family:var(--font-display);font-size:1.05rem;font-weight:600">
+            {{ r.team }}
+          </span>
+        </td>
+        <td>
+          {% if r.drafter %}
+            <a href="/drafters/{{ r.drafter_id }}"
+                style="color:var(--text);text-decoration:none;font-size:0.875rem">
+              {{ r.drafter }}
+            </a>
+          {% else %}
+            <span style="color:var(--muted);font-size:0.8rem;font-style:italic">Undrafted</span>
+          {% endif %}
+        </td>
+        <td style="text-align:right">
+          <span style="font-family:var(--font-display);font-size:1.1rem;font-weight:700;
+              color:{% if r.drafter %}{% if selected.is_complete %}var(--accent){% else %}#3b82f6{% endif %}{% else %}var(--muted){% endif %}">
+            {% if r.points > 0 %}+{{ r.points|int }}{% else %}—{% endif %}
+          </span>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Draft coverage summary -->
+{% set drafted_count = results | selectattr("drafter") | list | length %}
+{% set total_count = results | length %}
+{% set drafted_pts = results | selectattr("drafter") | sum(attribute="points") %}
+{% set total_pts = results | sum(attribute="points") %}
+
+<div style="margin-top:1rem;display:flex;gap:1.5rem;font-size:0.8rem;color:var(--muted)">
+  <span>
+    <span style="color:var(--text)">{{ drafted_count }}/{{ total_count }}</span>
+    teams drafted
+  </span>
+  <span>
+    <span style="color:var(--accent)">{{ drafted_pts|int }}</span>/{{ total_pts|int }} pts captured
+  </span>
+  {% if total_pts > 0 %}
+  <span>
+    <span style="color:var(--text)">
+      {{ ((drafted_pts / total_pts) * 100) | round(0) | int }}%
+    </span>
+    efficiency
+  </span>
+  {% endif %}
+</div>
+
+{% else %}
+<div class="empty">No results yet for {{ selected.name }}</div>
+{% endif %}
+
+{% else %}
+<div class="empty">No sports found</div>
+{% endif %}
+{% endblock %}

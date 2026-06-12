@@ -28,11 +28,17 @@
         <td>
           <div class="picks">
             {% for pick in entry.picks %}
-            <span class="pick-pill {% if pick.points > 0 %}{% if pick.is_complete %}scored{% else %}scored-live{% endif %}{% endif %}">
+            <span class="pick-pill {% if pick.points > 0 %}{% if pick.is_complete and pick.is_finalized %}scored{% else %}scored-live{% endif %}{% endif %}">
               <span class="sport-tag">{{ pick.sport_abbrev }}</span>
               <span class="team-name">{{ pick.team }}</span>
               {% if pick.points > 0 %}
-                <span style="color:var(--accent);font-size:0.65rem">+{{ pick.points|int }}</span>
+                {% if not pick.is_finalized %}
+                  <span style="color:#3b82f6;font-size:0.65rem">{{ pick.points|int }}sp</span>
+                {% else %}
+                  <span style="color:{% if pick.is_complete %}var(--accent){% else %}#3b82f6{% endif %};font-size:0.65rem">
+                    +{{ pick.points|int }}
+                  </span>
+                {% endif %}
               {% endif %}
             </span>
             {% endfor %}

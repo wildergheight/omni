@@ -52,8 +52,12 @@
         <td style="text-align:right">
           {% if pick.points > 0 %}
             <span style="font-family:var(--font-display);font-size:1.1rem;font-weight:700;
-              color:{% if pick.is_complete %}var(--accent){% else %}#3b82f6{% endif %}">
-              +{{ pick.points|int }}
+              color:{% if pick.is_complete and pick.is_finalized %}var(--accent){% else %}#3b82f6{% endif %}">
+              {% if not pick.is_finalized %}
+                {{ pick.points|int }} <span style="font-size:0.7rem;color:var(--muted)">slam pts</span>
+              {% else %}
+                +{{ pick.points|int }}
+              {% endif %}
             </span>
           {% else %}
             <span style="color:var(--muted)">—</span>

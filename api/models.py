@@ -94,3 +94,4 @@ class Result(Base):
 
     sport = relationship("Sport", back_populates="results")
     team  = relationship("Team", back_populates="results")
+    is_finalized = Column(Boolean, default=False)

@@ -152,4 +152,88 @@
   </form>
 </div>
 
+
+
+<!-- Tennis Section -->
+
+<div style="margin-bottom:2rem">
+  <div style="font-family:var(--font-display);font-size:1.1rem;font-weight:600;
+      letter-spacing:0.04em;text-transform:uppercase;margin-bottom:0.75rem">
+    Tennis Results
+  </div>
+
+  <form method="post" action="/admin/tennis/result"
+      style="display:flex;flex-direction:column;gap:0.75rem;max-width:400px">
+
+    <div>
+      <label style="font-size:0.7rem;color:var(--muted);text-transform:uppercase;
+          letter-spacing:0.06em;display:block;margin-bottom:0.3rem">Slam</label>
+      <select name="slam" class="input-sm" style="width:100%">
+        <option value="australian_open">Australian Open</option>
+        <option value="french_open">French Open</option>
+        <option value="wimbledon">Wimbledon</option>
+        <option value="us_open">US Open</option>
+      </select>
+    </div>
+
+    <div>
+      <label style="font-size:0.7rem;color:var(--muted);text-transform:uppercase;
+          letter-spacing:0.06em;display:block;margin-bottom:0.3rem">Player</label>
+      <select name="team_id" class="input-sm" style="width:100%">
+        {% for player in tennis_players %}
+          <option value="{{ player.id }}">{{ player.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div>
+      <label style="font-size:0.7rem;color:var(--muted);text-transform:uppercase;
+          letter-spacing:0.06em;display:block;margin-bottom:0.3rem">Round Reached</label>
+      <select name="round_reached" class="input-sm" style="width:100%">
+        <option value="4">4th Round (1 pt)</option>
+        <option value="5">Quarterfinal (2 pts)</option>
+        <option value="6">Semifinal (3 pts)</option>
+        <option value="7">Finalist (5 pts)</option>
+        <option value="8">Winner (8 pts)</option>
+      </select>
+    </div>
+
+    <button type="submit" class="btn" style="align-self:flex-start">+ Add Result</button>
+  </form>
+
+  <!-- current tennis points totals -->
+  {% if tennis_results %}
+  <div style="margin-top:1.25rem">
+    <div style="font-size:0.7rem;color:var(--muted);text-transform:uppercase;
+        letter-spacing:0.06em;margin-bottom:0.5rem">Current Totals</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Player</th><th style="text-align:right">Slam Pts</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for r in tennis_results %}
+          <tr>
+            <td style="font-family:var(--font-display);font-size:1rem">{{ r.name }}</td>
+            <td style="text-align:right;color:var(--accent);font-family:var(--font-display)">
+              {{ r.points }}
+            </td>
+            <td style="text-align:right">
+              <form method="post" action="/admin/tennis/result/delete/{{ r.result_id }}">
+                <button type="submit" class="btn-sm btn-danger">✕</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <form method="post" action="/admin/tennis/finalize" style="margin-top:0.75rem"
+        onsubmit="return confirm('Finalize tennis standings? This will assign Omni placements 1-8 based on current slam points.')">
+      <button type="submit" class="btn">Finalize Tennis Standings</button>
+    </form>
+  </div>
+  {% endif %}
+</div>
+
 {% endblock %}

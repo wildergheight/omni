@@ -18,6 +18,29 @@ SECRET_KEY      = os.getenv("SECRET_KEY", "dev-secret")
 ADMIN_PASSWORD  = os.getenv("ADMIN_PASSWORD", "changeme")
 signer          = URLSafeSerializer(SECRET_KEY)
 
+SLAM_TO_OMNI = {
+    # maps cumulative slam points → projected Omni placement points
+    # based on rough thresholds — adjust if needed
+}
+
+OMNI_PLACEMENT_POINTS = {1: 80, 2: 50, 3: 30, 4: 30, 5: 20, 6: 20, 7: 20, 8: 20}
+
+def project_tennis_points(slam_pts: float, sport_id: int, team_id: int, db) -> float:
+    """
+    Given a player's current slam points, estimate their projected Omni points
+    by ranking all tennis players and assigning placements.
+    """
+    from sqlalchemy import func
+    all_results = db.query(models.Result).filter_by(sport_id=sport_id).all()
+    if not all_results:
+        return 0.0
+
+    ranked = sorted(all_results, key=lambda r: r.points, reverse=True)
+    for i, r in enumerate(ranked[:8], start=1):
+        if r.team_id == team_id:
+            return OMNI_PLACEMENT_POINTS[i]
+    return 0.0
+
 def is_admin(request: Request) -> bool:
     token = request.cookies.get("admin_token")
     if not token:
@@ -83,7 +106,7 @@ SPORT_SCHEDULE = {
     },
 }
 
-TENNIS_POINTS = {4: 1, 5: 2, 6: 3, 7: 5, 8: 8}  # round → tennis points
+TENNIS_ROUND_POINTS = {4: 1, 5: 2, 6: 3, 7: 5, 8: 8}  # round → tennis points
 
 
 router = APIRouter()
@@ -108,7 +131,14 @@ def standings_page(request: Request, db: Session = Depends(get_db)):
         for pick in drafter.picks:
             result = db.query(models.Result).filter_by(team_id=pick.team_id).first()
             points = result.points if result else 0.0
-            total_points += points
+            is_finalized = result.is_finalized if result else True
+            
+            # for unfinalized tennis, show projected Omni points instead of raw slam pts
+            display_points = points
+            if result and not is_finalized and pick.team.sport.slug == "tennis":
+                display_points = project_tennis_points(points, pick.team.sport_id, pick.team_id, db)
+
+            total_points += display_points
 
             sport_name = pick.team.sport.name
             abbrev = sport_name.split()[0][:3].upper()
@@ -116,7 +146,7 @@ def standings_page(request: Request, db: Session = Depends(get_db)):
             picks.append({
                 "team":         pick.team.name,
                 "sport_abbrev": abbrev,
-                "points":       points,
+                "points":       display_points,
                 "is_flex":      pick.is_flex,
                 "is_complete":  pick.team.sport.is_complete,
             })
@@ -158,7 +188,15 @@ def drafter_page(drafter_id: int, request: Request, db: Session = Depends(get_db
         result = db.query(models.Result).filter_by(team_id=pick.team_id).first()
         points    = result.points    if result else 0.0
         placement = result.placement if result else None
-        total_points += points
+        is_finalized = result.is_finalized if result else True
+
+
+        # project tennis slam points to Omni points for display
+        display_points = points
+        if result and not is_finalized and pick.team.sport.slug == "tennis":
+            display_points = project_tennis_points(points, pick.team.sport_id, pick.team_id, db)
+
+        total_points += display_points
 
         picks.append({
             "team":            pick.team.name,
@@ -167,7 +205,8 @@ def drafter_page(drafter_id: int, request: Request, db: Session = Depends(get_db
             "is_complete":     pick.team.sport.is_complete,
             "placement":       placement,
             "placement_label": PLACEMENT_LABELS.get(placement, ""),
-            "points":          points,
+            "points":          display_points,
+            "is_finalized":    is_finalized,
         })
 
     # sort by points desc, then sport name
@@ -185,15 +224,21 @@ def drafter_page(drafter_id: int, request: Request, db: Session = Depends(get_db
 
 @router.get("/drafters", response_class=HTMLResponse)
 def drafters_page(request: Request, db: Session = Depends(get_db)):
-    league = db.query(models.League).filter_by(id=1).first()
+    league       = db.query(models.League).filter_by(id=1).first()
     drafters_raw = db.query(models.Drafter).filter_by(league_id=1).all()
 
     drafters = []
     for drafter in drafters_raw:
-        total = sum(
-            (db.query(models.Result).filter_by(team_id=p.team_id).first() or type("", (), {"points": 0})()).points
-            for p in drafter.picks
-        )
+        total = 0.0
+        for pick in drafter.picks:
+            result = db.query(models.Result).filter_by(team_id=pick.team_id).first()
+            if not result:
+                continue
+            if not result.is_finalized and pick.team.sport.slug == "tennis":
+                total += project_tennis_points(result.points, pick.team.sport_id, pick.team_id, db)
+            else:
+                total += result.points
+
         drafters.append({"id": drafter.id, "name": drafter.name, "total_points": total})
 
     drafters.sort(key=lambda x: x["total_points"], reverse=True)
@@ -250,13 +295,101 @@ def schedule_page(request: Request, db: Session = Depends(get_db)):
     }
     return templates.TemplateResponse(request=request, name="schedule.html", context=context)
 
+def get_sport_status(slug: str, is_complete: bool) -> str:
+    """Derive season status from schedule dates."""
+    if is_complete:
+        return "complete"
+    today = date.today()
+    config = SPORT_SCHEDULE.get(slug, {})
+    events = config.get("events", [])
+    if not events:
+        return "pending"
+    season_start = min(e["start"] for e in events)
+    season_end   = max(e["end"]   for e in events)
+    if today < season_start:
+        return "pending"
+    elif today > season_end:
+        return "complete"
+    else:
+        return "live"
+
+@router.get("/sports", response_class=HTMLResponse)
+def sports_page(request: Request, sport_slug: str = None, db: Session = Depends(get_db)):
+    sports = db.query(models.Sport).order_by(models.Sport.name).all()
+    if not sports:
+        return templates.TemplateResponse(request=request, name="sports.html", context={
+            "request": request, "sports": sports, "selected": None,
+            "results": [], "active": "sports",
+        })
+
+    # default to first sport that has results, or first sport
+    if not sport_slug:
+        for s in sports:
+            result = db.query(models.Result).filter_by(sport_id=s.id).first()
+            if result:
+                sport_slug = s.slug
+                break
+        if not sport_slug:
+            sport_slug = sports[0].slug
+
+    selected = db.query(models.Sport).filter_by(slug=sport_slug).first()
+    sport_status = get_sport_status(selected.slug, selected.is_complete)
+
+    # get results for selected sport, sorted by placement
+    raw_results = (
+        db.query(models.Result)
+        .filter_by(sport_id=selected.id)
+        .order_by(
+            models.Result.placement.nulls_last(),
+            models.Result.points.desc()
+        )
+        .all()
+    )
+
+    PLACEMENT_LABELS = {
+        1: "1st", 2: "2nd", 3: "3rd", 4: "4th",
+        5: "5th", 6: "6th", 7: "7th", 8: "8th",
+    }
+
+    results = []
+    for result in raw_results:
+        # find if any drafter picked this team in league 1
+        pick = (
+            db.query(models.Pick)
+            .filter_by(team_id=result.team_id, league_id=1)
+            .first()
+        )
+        drafter = None
+        if pick:
+            drafter = db.query(models.Drafter).filter_by(id=pick.drafter_id).first()
+
+        results.append({
+            "team":            result.team.name,
+            "placement":       result.placement,
+            "placement_label": PLACEMENT_LABELS.get(result.placement, "—"),
+            "points":          result.points,
+            "drafter":         drafter.name if drafter else None,
+            "drafter_id":      drafter.id if drafter else None,
+        })
+
+    context = {
+        "request":  request,
+        "sports":   sports,
+        "selected": selected,
+        "results":  results,
+        "active":   "sports",
+        "sport_status": sport_status,
+    }
+    return templates.TemplateResponse(request=request, name="sports.html", context=context)
+
+
 # --- Backend API ---
 
-@router.get("/sports")
+@router.get("/api/sports")
 def get_sports(db: Session = Depends(get_db)):
     return db.query(models.Sport).all()
 
-@router.get("/sports/{slug}/teams")
+@router.get("/api/sports/{slug}/teams")
 def get_teams(slug: str, db: Session = Depends(get_db)):
     sport = db.query(models.Sport).filter_by(slug=slug).first()
     return db.query(models.Team).filter_by(sport_id=sport.id).all()
@@ -264,40 +397,6 @@ def get_teams(slug: str, db: Session = Depends(get_db)):
 @router.get("/leagues")
 def get_leagues(db: Session = Depends(get_db)):
     return db.query(models.League).all()
-
-@router.post("/results/tennis")
-def create_tennis_result(data: TennisResultCreate, db: Session = Depends(get_db)):
-    sport = db.query(models.Sport).filter_by(id=data.sport_id).first()
-    if not sport:
-        raise HTTPException(status_code=404, detail="Sport not found")
-
-    team = db.query(models.Team).filter(
-        models.Team.sport_id == data.sport_id,
-        models.Team.name.ilike(f"%{data.player_name}%")
-    ).first()
-    if not team:
-        raise HTTPException(status_code=404, detail=f"Player '{data.player_name}' not found")
-
-    # Add slam points to existing total (since 4 slams accumulate)
-    existing = db.query(models.Result).filter_by(
-        sport_id=data.sport_id, team_id=team.id
-    ).first()
-
-    slam_pts = TENNIS_POINTS.get(data.round_reached, 0)
-
-    if existing:
-        existing.points += slam_pts
-    else:
-        existing = models.Result(
-            sport_id=data.sport_id,
-            team_id=team.id,
-            points=slam_pts,
-            placement=None,  # calculated after all 4 slams
-        )
-        db.add(existing)
-
-    db.commit()
-    return {"player": team.name, "slam_points_added": slam_pts, "total": existing.points}
 
 # --- Leagues ---
 
@@ -364,7 +463,6 @@ def get_picks(league_id: int, db: Session = Depends(get_db)):
 
 # --- Results ---
 
-# add to routes.py
 from ingest.runner import ingest_sport, ingest_all
 
 @router.post("/ingest/{slug}")
@@ -376,19 +474,6 @@ def trigger_ingest(slug: str, db: Session = Depends(get_db)):
 def trigger_ingest_all(db: Session = Depends(get_db)):
     ingest_all(db)
     return {"status": "done"}
-
-@router.post("/results/tennis/finalize")
-def finalize_tennis(sport_id: int, db: Session = Depends(get_db)):
-    results = db.query(models.Result).filter_by(sport_id=sport_id)\
-        .order_by(models.Result.points.desc()).all()
-
-    OMNI_POINTS = {1: 80, 2: 50, 3: 30, 4: 30, 5: 20, 6: 20, 7: 20, 8: 20}
-    for i, result in enumerate(results[:8], start=1):
-        result.placement = i
-        result.points    = OMNI_POINTS[i]
-
-    db.commit()
-    return {"finalized": len(results[:8])}
 
 @router.post("/results")
 def create_result(data: ResultCreate, db: Session = Depends(get_db)):
@@ -456,6 +541,8 @@ def get_standings(league_id: int, db: Session = Depends(get_db)):
                 "placement": result.placement if result else None,
                 "points": points,
                 "is_flex": pick.is_flex,
+                "is_complete":   pick.team.sport.is_complete,
+                "is_finalized":  result.is_finalized if result else True,
             })
 
         standings.append({
@@ -566,11 +653,35 @@ def admin_page(request: Request, db: Session = Depends(get_db)):
     leagues = db.query(models.League).all()
     drafters = db.query(models.Drafter).all()
 
+    # tennis players for dropdown
+    tennis_sport = db.query(models.Sport).filter_by(slug="tennis").first()
+    tennis_players = []
+    tennis_results = []
+    if tennis_sport:
+        tennis_players = (
+            db.query(models.Team)
+            .filter_by(sport_id=tennis_sport.id)
+            .order_by(models.Team.name)
+            .all()
+        )
+        raw = (
+            db.query(models.Result)
+            .filter_by(sport_id=tennis_sport.id)
+            .order_by(models.Result.points.desc())
+            .all()
+        )
+        tennis_results = [
+            {"result_id": r.id, "name": r.team.name, "points": r.points}
+            for r in raw
+        ]
+
     context = {
         "request":  request,
         "sports":   sports,
         "leagues":  leagues,
         "drafters": drafters,
+        "tennis_players": tennis_players,
+        "tennis_results": tennis_results,
         "active":   "admin",
     }
     return templates.TemplateResponse(request=request, name="admin.html", context=context)
@@ -757,4 +868,77 @@ def admin_seed(request: Request, db: Session = Depends(get_db)):
         return RedirectResponse(url="/admin/login")
     import subprocess
     subprocess.run(["python", "seed.py"], cwd="/app")
+    return RedirectResponse(url="/admin", status_code=303)
+
+@router.post("/admin/tennis/result")
+def admin_add_tennis_result(
+    request: Request,
+    slam: str = Form(...),
+    team_id: int = Form(...),
+    round_reached: int = Form(...),
+    db: Session = Depends(get_db)
+):
+    if not is_admin(request):
+        return RedirectResponse(url="/admin/login")
+
+    sport = db.query(models.Sport).filter_by(slug="tennis").first()
+    team  = db.query(models.Team).filter_by(id=team_id).first()
+    if not sport or not team:
+        return RedirectResponse(url="/admin", status_code=303)
+
+    slam_pts = TENNIS_ROUND_POINTS.get(round_reached, 0)
+
+    existing = db.query(models.Result).filter_by(
+        sport_id=sport.id, team_id=team_id
+    ).first()
+
+    if existing:
+        existing.points = round(existing.points + slam_pts, 4)
+    else:
+        existing = models.Result(
+            sport_id=sport.id,
+            team_id=team_id,
+            points=slam_pts,
+            placement=None,
+        )
+        db.add(existing)
+
+    db.commit()
+    return RedirectResponse(url="/admin", status_code=303)
+
+
+@router.post("/admin/tennis/result/delete/{result_id}")
+def admin_delete_tennis_result(result_id: int, request: Request, db: Session = Depends(get_db)):
+    if not is_admin(request):
+        return RedirectResponse(url="/admin/login")
+    result = db.query(models.Result).filter_by(id=result_id).first()
+    if result:
+        db.delete(result)
+        db.commit()
+    return RedirectResponse(url="/admin", status_code=303)
+
+
+@router.post("/admin/tennis/finalize")
+def admin_finalize_tennis(request: Request, db: Session = Depends(get_db)):
+    if not is_admin(request):
+        return RedirectResponse(url="/admin/login")
+
+    sport = db.query(models.Sport).filter_by(slug="tennis").first()
+    if not sport:
+        return RedirectResponse(url="/admin", status_code=303)
+
+    results = (
+        db.query(models.Result)
+        .filter_by(sport_id=sport.id)
+        .order_by(models.Result.points.desc())
+        .all()
+    )
+
+    OMNI_POINTS = {1: 80, 2: 50, 3: 30, 4: 30, 5: 20, 6: 20, 7: 20, 8: 20}
+    for i, result in enumerate(results[:8], start=1):
+        result.placement = i
+        result.points    = OMNI_POINTS[i]
+        result.is_finalized = True
+
+    db.commit()
     return RedirectResponse(url="/admin", status_code=303)

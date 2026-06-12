@@ -34,8 +34,8 @@ def fetch_nba_bracket(omni_season_year: int) -> dict:
     omni_season_year=2026 → ESPN season=2024 (2024-25 season, playoffs in 2025)
     omni_season_year=2027 → ESPN season=2025 (2025-26 season, playoffs in 2026)
     """
-    espn_season  = omni_season_year - 2
-    playoff_year = omni_season_year - 1  # calendar year playoffs are played
+    espn_season  = omni_season_year - 1
+    playoff_year = omni_season_year  # calendar year playoffs are played
 
     start_date = date(playoff_year, 4, 12)
     end_date   = date(playoff_year, 6, 25)

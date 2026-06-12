@@ -37,14 +37,18 @@
           {% endif %}
         </td>
         <td>
-          {% if pick.is_complete %}
+          {% if pick.is_complete or pick.sport_status == 'complete' %}
             {% if pick.placement %}
               <span class="badge badge-complete">{{ pick.placement_label }}</span>
             {% else %}
               <span class="badge badge-pending">Did not place</span>
             {% endif %}
-          {% elif pick.placement %}
-            <span class="badge badge-live">{{ pick.placement_label }} (live)</span>
+          {% elif pick.sport_status == 'live' %}
+            {% if pick.placement %}
+              <span class="badge badge-live">{{ pick.placement_label }} (live)</span>
+            {% else %}
+              <span class="badge badge-live">In Progress</span>
+            {% endif %}
           {% else %}
             <span class="badge badge-pending">Pending</span>
           {% endif %}
@@ -54,7 +58,8 @@
             <span style="font-family:var(--font-display);font-size:1.1rem;font-weight:700;
               color:{% if pick.is_complete and pick.is_finalized %}var(--accent){% else %}#3b82f6{% endif %}">
               {% if not pick.is_finalized %}
-                {{ pick.points|int }} <span style="font-size:0.7rem;color:var(--muted)">slam pts</span>
+                <!-- {{ pick.points|int }} <span style="font-size:0.7rem;color:var(--muted)">slam pts</span> -->
+                +{{ pick.points|int }}
               {% else %}
                 +{{ pick.points|int }}
               {% endif %}

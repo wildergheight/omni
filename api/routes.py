@@ -203,6 +203,7 @@ def drafter_page(drafter_id: int, request: Request, db: Session = Depends(get_db
             "sport":           pick.team.sport.name,
             "is_flex":         pick.is_flex,
             "is_complete":     pick.team.sport.is_complete,
+            "sport_status":  get_sport_status(pick.team.sport.slug, pick.team.sport.is_complete),
             "placement":       placement,
             "placement_label": PLACEMENT_LABELS.get(placement, ""),
             "points":          display_points,
@@ -335,6 +336,8 @@ def sports_page(request: Request, sport_slug: str = None, db: Session = Depends(
     selected = db.query(models.Sport).filter_by(slug=sport_slug).first()
     sport_status = get_sport_status(selected.slug, selected.is_complete)
 
+    sport_statuses = {s.slug: get_sport_status(s.slug, s.is_complete) for s in sports}
+
     # get results for selected sport, sorted by placement
     raw_results = (
         db.query(models.Result)
@@ -379,6 +382,7 @@ def sports_page(request: Request, sport_slug: str = None, db: Session = Depends(
         "results":  results,
         "active":   "sports",
         "sport_status": sport_status,
+        "sport_statuses": sport_statuses,
     }
     return templates.TemplateResponse(request=request, name="sports.html", context=context)
 

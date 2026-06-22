@@ -5,7 +5,7 @@ MAJOR_EVENT_IDS = {
     2026: {
         "Masters":           {"id": "401811941", "date": "20260413"},
         "PGA Championship":  {"id": "401811947", "date": "20260517"},
-        "US Open":           {"id": None,         "date": "20260621"},
+        "US Open":           {"id": "401811952", "date": "20260621"},
         "Open Championship": {"id": "401811957",  "date": "20260719"},
     }
 }

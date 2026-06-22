@@ -18,11 +18,6 @@ SECRET_KEY      = os.getenv("SECRET_KEY", "dev-secret")
 ADMIN_PASSWORD  = os.getenv("ADMIN_PASSWORD", "changeme")
 signer          = URLSafeSerializer(SECRET_KEY)
 
-SLAM_TO_OMNI = {
-    # maps cumulative slam points → projected Omni placement points
-    # based on rough thresholds — adjust if needed
-}
-
 OMNI_PLACEMENT_POINTS = {1: 80, 2: 50, 3: 30, 4: 30, 5: 20, 6: 20, 7: 20, 8: 20}
 
 def project_tennis_points(slam_pts: float, sport_id: int, team_id: int, db) -> float:

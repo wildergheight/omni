@@ -38,8 +38,9 @@ def upsert_result(team: Team, sport: Sport, placement: int, db: Session):
     if result:
         result.placement = placement
         result.points    = points
+        result.is_finalized = True
     else:
-        result = Result(team_id=team.id, sport_id=sport.id, placement=placement, points=points)
+        result = Result(team_id=team.id, sport_id=sport.id, placement=placement, points=points, is_finalized=True)
         db.add(result)
     print(f"  ✓ {team.name}: {placement} place → {points} pts")
 
@@ -79,6 +80,14 @@ def ingest_sport(slug: str, db: Session):
     if not placements:
         print(f"  No results yet — season may be in progress or not started.")
         return
+
+    # Golf (and F1) recompute the full top-8 from scratch every run, so stale
+    # rows from earlier in the season (players who've since fallen out of the
+    # top 8) need to be cleared before writing the fresh set — otherwise they
+    # linger forever since upsert_result only touches players in the new dict.
+    if sport.scoring_type.value in ("golf", "f1"):
+        db.query(Result).filter_by(sport_id=sport.id).delete()
+        db.flush()
 
     for name, placement in placements.items():
         team = match_team(name, sport.id, db)

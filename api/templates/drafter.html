@@ -13,7 +13,7 @@
 <div class="page-subtitle">{{ league.name }} &mdash; {{ league.season_year }} Season &mdash; {{ total_points|int }} pts total</div>
 
 <div class="table-wrap">
-  <table>
+  <table class="responsive-cards">
     <thead>
       <tr>
         <th>Sport</th>
@@ -25,18 +25,20 @@
     <tbody>
       {% for pick in picks %}
       <tr>
-        <td>
+        <td data-label="Sport">
           <span class="badge badge-pending">{{ pick.sport }}</span>
         </td>
-        <td>
+       <td data-label="Team / Player">
+        <span class="team-value">
+          {% if pick.is_flex %}
+            <span class="badge" style="background:#1e293b;color:#64748b">FLEX</span>
+          {% endif %}
           <span style="font-family:var(--font-display);font-size:1.05rem;font-weight:600">
             {{ pick.team }}
           </span>
-          {% if pick.is_flex %}
-            <span class="badge" style="background:#1e293b;color:#64748b;margin-left:0.4rem">FLEX</span>
-          {% endif %}
-        </td>
-        <td>
+        </span>
+      </td>
+        <td data-label="Status">
           {% if pick.is_complete or pick.sport_status == 'complete' %}
             {% if pick.placement %}
               <span class="badge badge-complete">{{ pick.placement_label }}</span>
@@ -53,16 +55,10 @@
             <span class="badge badge-pending">Pending</span>
           {% endif %}
         </td>
-        <td style="text-align:right">
+        <td class="points" data-label="Points">
           {% if pick.points > 0 %}
-            <span style="font-family:var(--font-display);font-size:1.1rem;font-weight:700;
-              color:{% if pick.is_complete and pick.is_finalized %}var(--accent){% else %}#3b82f6{% endif %}">
-              {% if not pick.is_finalized %}
-                <!-- {{ pick.points|int }} <span style="font-size:0.7rem;color:var(--muted)">slam pts</span> -->
-                +{{ pick.points|int }}
-              {% else %}
-                +{{ pick.points|int }}
-              {% endif %}
+            <span class="points-value" style="color:{% if pick.is_complete and pick.is_finalized %}var(--accent){% else %}#3b82f6{% endif %}">
+              +{{ pick.points|int }}
             </span>
           {% else %}
             <span style="color:var(--muted)">—</span>
@@ -72,17 +68,17 @@
       {% endfor %}
 
       <!-- Summary row -->
-      <tr style="border-top:2px solid var(--border);background:var(--surface)">
-        <td colspan="3" style="font-family:var(--font-display);font-size:0.8rem;
-            letter-spacing:0.06em;text-transform:uppercase;color:var(--muted);padding:0.75rem 1rem">
+      <tr class="summary-row">
+        <td class="no-label" data-label="" style="display:none"></td>
+        <td class="no-label" data-label="" style="display:none"></td>
+        <td class="no-label" data-label="Total" style="font-family:var(--font-display);font-size:0.8rem;
+            letter-spacing:0.06em;text-transform:uppercase;color:var(--muted)">
           Total
         </td>
-        <td style="text-align:right;padding:0.75rem 1rem">
-          <span style="font-family:var(--font-display);font-size:1.3rem;
-              font-weight:700;color:var(--accent)">
-            {{ total_points|int }}
+        <td class="points" data-label="">
+          <span class="points-value" style="font-size:1.3rem;color:var(--accent)">
+            {{ total_points|int }} <span class="pts-label">pts</span>
           </span>
-          <span style="font-size:0.65rem;color:var(--muted);margin-left:0.2rem">pts</span>
         </td>
       </tr>
     </tbody>

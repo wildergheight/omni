@@ -135,6 +135,9 @@ def standings_page(request: Request, db: Session = Depends(get_db)):
 
             total_points += display_points
 
+            if display_points <= 0:
+                continue  # only show scoring picks on standings — full roster lives on the drafter page
+
             sport_name = pick.team.sport.name
             abbrev = sport_name.split()[0][:3].upper()
 
@@ -144,6 +147,7 @@ def standings_page(request: Request, db: Session = Depends(get_db)):
                 "points":       display_points,
                 "is_flex":      pick.is_flex,
                 "is_complete":  pick.team.sport.is_complete,
+                "is_finalized": is_finalized,
             })
 
         standings.append({
@@ -370,6 +374,27 @@ def sports_page(request: Request, sport_slug: str = None, db: Session = Depends(
             "drafter_id":      drafter.id if drafter else None,
         })
 
+        # Provisional "who drafted whom" list for bracket sports still in progress
+    drafted_pending = []
+    if selected.scoring_type.value == "bracket" and sport_status != "complete":
+        placed_team_ids = {r.team_id for r in raw_results}
+        picks = (
+            db.query(models.Pick)
+            .join(models.Team, models.Pick.team_id == models.Team.id)
+            .filter(models.Pick.league_id == 1, models.Team.sport_id == selected.id)
+            .all()
+        )
+        for p in picks:
+            if p.team_id in placed_team_ids:
+                continue
+            drafted_pending.append({
+                "team":       p.team.name.strip(),
+                "drafter":    p.drafter.name,
+                "drafter_id": p.drafter.id,
+                "is_flex":    p.is_flex,
+            })
+        drafted_pending.sort(key=lambda x: x["team"].lower())
+
     context = {
         "request":  request,
         "sports":   sports,
@@ -378,6 +403,7 @@ def sports_page(request: Request, sport_slug: str = None, db: Session = Depends(
         "active":   "sports",
         "sport_status": sport_status,
         "sport_statuses": sport_statuses,
+        "drafted_pending": drafted_pending,
     }
     return templates.TemplateResponse(request=request, name="sports.html", context=context)
 

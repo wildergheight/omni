@@ -37,7 +37,7 @@
 
 {% if results %}
 <div class="table-wrap">
-  <table>
+  <table class="responsive-cards">
     <thead>
       <tr>
         <th style="width:3rem">Finish</th>
@@ -49,18 +49,18 @@
     <tbody>
       {% for r in results %}
       <tr style="{% if not r.drafter %}opacity:0.5{% endif %}">
-        <td>
+        <td data-label="Finish">
           <span style="font-family:var(--font-display);font-size:1.1rem;font-weight:700;
               color:{% if r.placement == 1 %}var(--accent){% elif r.placement == 2 %}#9ca3af{% else %}var(--muted){% endif %}">
             {{ r.placement_label }}
           </span>
         </td>
-        <td>
+        <td data-label="Team / Player">
           <span style="font-family:var(--font-display);font-size:1.05rem;font-weight:600">
             {{ r.team }}
           </span>
         </td>
-        <td>
+        <td data-label="Drafted By">
           {% if r.drafter %}
             <a href="/drafters/{{ r.drafter_id }}"
                 style="color:var(--text);text-decoration:none;font-size:0.875rem">
@@ -70,7 +70,7 @@
             <span style="color:var(--muted);font-size:0.8rem;font-style:italic">Undrafted</span>
           {% endif %}
         </td>
-        <td style="text-align:right">
+        <td data-label="Points">
           <span style="font-family:var(--font-display);font-size:1.1rem;font-weight:700;
               color:{% if r.drafter %}{% if selected.is_complete %}var(--accent){% else %}#3b82f6{% endif %}{% else %}var(--muted){% endif %}">
             {% if r.points > 0 %}+{{ r.points|int }}{% else %}—{% endif %}
@@ -106,8 +106,51 @@
   {% endif %}
 </div>
 
-{% else %}
+{% elif not drafted_pending %}
 <div class="empty">No results yet for {{ selected.name }}</div>
+{% endif %}
+
+{% if drafted_pending %}
+<div class="provisional-notice">
+  <strong>Draft preview — not scored.</strong>
+  These teams have been drafted but haven't finished in the top 8 yet. The list is alphabetical
+  and carries no point value. Final placements will replace it once the playoffs are complete.
+</div>
+
+<div class="table-wrap provisional">
+  <table>
+    <thead>
+      <tr>
+        <th>Team</th>
+        <th>Drafted By</th>
+        <th style="text-align:right">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in drafted_pending %}
+      <tr>
+        <td>
+          <span style="font-family:var(--font-display);font-size:1.05rem;font-weight:600;color:var(--muted)">
+            {{ p.team }}
+          </span>
+          {% if p.is_flex %}
+            <span class="badge" style="background:#1e293b;color:#64748b;margin-left:0.4rem">FLEX</span>
+          {% endif %}
+        </td>
+        <td>
+          <a href="/drafters/{{ p.drafter_id }}"
+              style="color:var(--text);text-decoration:none;font-size:0.875rem">
+            {{ p.drafter }}
+          </a>
+        </td>
+        <td style="text-align:right">
+          <span class="badge badge-pending">Awaiting playoffs</span>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
 {% endif %}
 
 {% else %}

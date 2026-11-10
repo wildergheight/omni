@@ -7,7 +7,7 @@
 <div class="page-subtitle">{{ league.name }} &mdash; {{ league.season_year }} Season</div>
 
 <div class="table-wrap">
-  <table>
+  <table class="responsive-cards">
     <thead>
       <tr>
         <th>#</th>
@@ -18,13 +18,12 @@
     <tbody>
       {% for entry in drafters %}
       <tr>
-        <td class="rank rank-{{ loop.index }}">{{ loop.index }}</td>
-        <td class="drafter-name">
+        <td class="rank rank-{{ loop.index }}" data-label="Rank">{{ loop.index }}</td>
+        <td class="drafter-name" data-label="Drafter">
           <a href="/drafters/{{ entry.id }}">{{ entry.name }}</a>
         </td>
-        <td class="points">
-          {{ entry.total_points|int }}
-          <div class="pts-label">pts</div>
+        <td class="points" data-label="Points">
+          <span class="points-value">{{ entry.total_points|int }}<span class="pts-label">pts</span></span>
         </td>
       </tr>
       {% endfor %}

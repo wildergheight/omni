@@ -7,7 +7,7 @@
 <div class="page-subtitle">{{ league.name }} &mdash; {{ league.season_year }} Season</div>
 
 <div class="table-wrap">
-  <table>
+  <table class="responsive-cards">
     <thead>
       <tr>
         <th style="width:3rem">#</th>
@@ -19,13 +19,13 @@
     <tbody>
       {% for entry in standings %}
       <tr>
-        <td class="rank rank-{{ loop.index }}">{{ loop.index }}</td>
-        <td>
+        <td class="rank rank-{{ loop.index }}" data-label="Rank">{{ loop.index }}</td>
+        <td data-label="Drafter">
           <div class="drafter-name">
             <a href="/drafters/{{ entry.drafter_id }}">{{ entry.drafter }}</a>
           </div>
         </td>
-        <td>
+        <td class="stack-label" data-label="Teams">
           <div class="picks">
             {% for pick in entry.picks %}
             <span class="pick-pill {% if pick.points > 0 %}{% if pick.is_complete and pick.is_finalized %}scored{% else %}scored-live{% endif %}{% endif %}">
@@ -44,9 +44,8 @@
             {% endfor %}
           </div>
         </td>
-        <td class="points">
-          {{ entry.total_points|int }}
-          <div class="pts-label">pts</div>
+        <td class="points" data-label="Points">
+          <span class="points-value">{{ entry.total_points|int }}<span class="pts-label">pts</span></span>
         </td>
       </tr>
       {% endfor %}

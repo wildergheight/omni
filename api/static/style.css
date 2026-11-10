@@ -288,6 +288,31 @@ tbody td {
 
 select.input-sm option { background: var(--surface); }
 
+/* base / desktop — reverse markup order so name comes first visually */
+.team-value {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-direction: row-reverse;
+}
+
+/* ── Provisional (informational, not scored) ── */
+.provisional-notice {
+  margin: 1.5rem 0 0.75rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px dashed var(--muted);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+.provisional-notice strong { color: var(--text); font-weight: 500; }
+
+.table-wrap.provisional {
+  border-style: dashed;
+  opacity: 0.85;
+}
+
 /* ── Mobile ── */
 @media (max-width: 640px) {
 
@@ -317,6 +342,90 @@ select.input-sm option { background: var(--surface); }
     -webkit-overflow-scrolling: touch;
   }
 
-  table { min-width: 500px; }
+  /* Plain (non-card) tables still get a min-width + scroll fallback,
+     e.g. admin tables we haven't converted */
+  table:not(.responsive-cards) { min-width: 500px; }
+
   .pick-pill { font-size: 0.65rem; padding: 0.15rem 0.4rem; }
+
+  /* ── Responsive card tables ── */
+  /* Any table with class="responsive-cards" turns each row into a
+     stacked card on mobile instead of forcing horizontal scroll. */
+  .table-wrap:has(table.responsive-cards) {
+    overflow-x: visible;
+  }
+
+  table.responsive-cards {
+    min-width: 0;
+    width: 100%;
+  }
+
+  table.responsive-cards thead {
+    display: none;
+  }
+
+  table.responsive-cards,
+  table.responsive-cards tbody,
+  table.responsive-cards tr,
+  table.responsive-cards td {
+    display: block;
+    width: 100%;
+  }
+
+  table.responsive-cards tr {
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  table.responsive-cards tr:last-child {
+    border-bottom: none;
+  }
+
+  table.responsive-cards td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.3rem 0;
+    border: none;
+  }
+
+  table.responsive-cards td::before {
+    content: attr(data-label);
+    font-size: 0.65rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    flex-shrink: 0;
+  }
+
+  table.responsive-cards .team-value {
+    flex-direction: row;
+  }
+
+  table.responsive-cards td.points {
+    text-align: right;
+  }
+
+  table.responsive-cards .points-value {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35rem;
+  }
+
+  /* td's that hold multi-item / pill content read better stacked,
+     with the label above instead of side-by-side */
+  table.responsive-cards td.stack-label {
+    display: block;
+  }
+
+  table.responsive-cards td.stack-label::before {
+    display: block;
+    margin-bottom: 0.4rem;
+  }
+
+  /* the rank number and the row-total summary row don't need a label */
+  table.responsive-cards td.no-label::before {
+    content: none;
+  }
 }

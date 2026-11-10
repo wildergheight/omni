@@ -22,7 +22,7 @@ services:
     restart: unless-stopped
     env_file: .env
     ports:
-      - "4545:8000"       # remove this once Caddy is wired up
+      - "${API_PORT:-4545}:8000"       # remove this once Caddy is wired up
     # ensure the service runs as the non-root user created at build-time
     user: "${PUID:-1000}:${PGID:-1000}"
     depends_on:

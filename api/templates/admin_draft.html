@@ -1,0 +1,248 @@
+<!-- api/templates/admin_draft.html -->
+{% extends "base.html" %}
+{% block title %}Draft Setup — Admin{% endblock %}
+
+{% block content %}
+<div style="margin-bottom:0.25rem">
+  <a href="/admin" style="color:var(--muted);font-size:0.75rem;letter-spacing:0.06em;
+      text-transform:uppercase;text-decoration:none">← Back to Admin</a>
+</div>
+<div class="page-title">Draft Setup</div>
+<div class="page-subtitle">{{ league.name }} &mdash; {{ league.season_year }}</div>
+
+{% if error %}
+<div style="color:var(--red);font-size:0.8rem;margin-bottom:1rem;padding:0.5rem 0.75rem;
+    background:#7f1d1d22;border:1px solid #7f1d1d;border-radius:4px">{{ error }}</div>
+{% endif %}
+{% if ok %}
+<div style="color:var(--green);font-size:0.8rem;margin-bottom:1rem;padding:0.5rem 0.75rem;
+    background:#14532d44;border:1px solid #14532d;border-radius:4px">{{ ok }}</div>
+{% endif %}
+
+<!-- ── Settings ── -->
+<div style="margin-bottom:2rem">
+  <div class="section-title">Settings</div>
+
+  {% if draft %}
+  <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:0.75rem;flex-wrap:wrap">
+    {% if draft.status == 'live' %}<span class="badge badge-live">Live</span>
+    {% elif draft.status == 'complete' %}<span class="badge badge-complete">Complete</span>
+    {% else %}<span class="badge badge-pending">Setup</span>{% endif %}
+
+    <form method="post" action="/admin/draft/visibility">
+      <button type="submit" class="btn-sm">
+        Draft tab: {{ "Visible" if draft.visible else "Hidden" }} (click to toggle)
+      </button>
+    </form>
+  </div>
+  {% endif %}
+
+  <form method="post" action="/admin/draft/settings"
+      style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:flex-end">
+    <div>
+      <label class="label-sm">Rounds</label>
+      <input type="number" name="rounds" min="1" max="30" class="input-sm" style="width:5rem"
+          value="{{ draft.rounds if draft else 12 }}"
+          {% if draft and draft.status != 'setup' %}readonly{% endif %}>
+    </div>
+    <div>
+      <label class="label-sm">Hours per pick</label>
+      <input type="number" name="hours_per_pick" min="1" max="72" class="input-sm" style="width:5rem"
+          value="{{ draft.hours_per_pick if draft else 8 }}">
+    </div>
+    <button type="submit" class="btn">{{ "Save" if draft else "Create Draft" }}</button>
+  </form>
+</div>
+
+{% if draft %}
+<!-- ── Order ── -->
+<div style="margin-bottom:2rem">
+  <div class="section-title">Round 1 Order</div>
+  <form method="post" action="/admin/draft/order">
+    <div class="table-wrap" style="margin-bottom:0.75rem">
+      <table>
+        <thead><tr><th style="width:6rem">Pick</th><th>Drafter</th></tr></thead>
+        <tbody>
+          {% for d in drafters %}
+          <tr>
+            <td>
+              <input type="number" name="pos_{{ d.id }}" min="1" max="{{ drafters|length }}"
+                  value="{{ position.get(d.id, loop.index) }}" class="input-sm" style="width:4rem"
+                  {% if draft.status != 'setup' %}readonly{% endif %}>
+            </td>
+            <td class="drafter-name">{{ d.name }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if draft.status == 'setup' %}
+    <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
+      <button type="submit" class="btn">Save Order &amp; Build Snake</button>
+      <button type="submit" formaction="/admin/draft/randomize" class="btn-sm"
+          onclick="return confirm('Randomize the draft order? This rebuilds all pick slots.')">
+        Randomize
+      </button>
+    </div>
+    {% else %}
+    <div style="font-size:0.8rem;color:var(--muted)">Order is locked once the draft starts.</div>
+    {% endif %}
+  </form>
+</div>
+
+<!-- ── Preview + draft controls ── -->
+{% if rounds %}
+<div style="margin-bottom:2rem">
+  <div class="section-title">Pick Order</div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:4rem">Rd</th>
+          {% for i in range(drafters|length) %}<th>Slot {{ i + 1 }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rounds %}
+        <tr>
+          <td class="rank">{{ r.round }}</td>
+          {% for s in r.slots %}
+          <td style="font-size:0.8rem">
+            <span style="color:var(--muted)">{{ s.pick_number }}</span>
+            &nbsp;{{ s.drafter.name }}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.75rem">
+    {% if draft.status == 'setup' %}
+    <form method="post" action="/admin/draft/start"
+        onsubmit="return confirm('Start the draft? Pick 1 goes on the clock and the order locks.')">
+      <button type="submit" class="btn">Start Draft</button>
+    </form>
+    {% endif %}
+
+    {% set done = draft.slots | selectattr('team_id') | list %}
+    {% if done %}
+    <form method="post" action="/admin/draft/undo"
+        onsubmit="return confirm('Undo pick #{{ done[-1].pick_number }} ({{ done[-1].drafter.name }}: {{ done[-1].team.name|trim }})?')">
+      <button type="submit" class="btn-sm btn-danger">Undo last pick (#{{ done[-1].pick_number }})</button>
+    </form>
+    {% endif %}
+
+    <a href="/draft" class="btn-sm" style="text-decoration:none">View draft page →</a>
+  </div>
+</div>
+{% endif %}
+
+<!-- ── Contacts & links ── -->
+<div style="margin-bottom:2rem">
+  <div class="section-title">Drafter Phones &amp; Links</div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Drafter</th><th>Phone</th><th>Personal link</th></tr></thead>
+      <tbody>
+        {% for d in drafters %}
+        <tr>
+          <td class="drafter-name">{{ d.name }}</td>
+          <td>
+            <form method="post" action="/admin/drafters/{{ d.id }}/phone" style="display:flex;gap:0.4rem">
+              <input type="tel" name="phone" value="{{ d.phone or '' }}" placeholder="10 digits"
+                  class="input-sm" style="width:9rem">
+              <button type="submit" class="btn-sm">Save</button>
+            </form>
+          </td>
+          <td>
+            <button type="button" class="btn-sm" data-path="/draft?d={{ d.access_token }}"
+                onclick="copyLink(this)">Copy link</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ── Messages ── -->
+<div style="margin-bottom:2rem">
+  <div class="section-title">Messages</div>
+  <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.75rem">
+    {% if notify_enabled %}
+      <span class="badge badge-complete">Texting ON</span>
+    {% else %}
+      <span class="badge badge-pending">Texting OFF &mdash; messages are logged, not sent</span>
+    {% endif %}
+    <form method="post" action="/admin/draft/test-message">
+      <button type="submit" class="btn-sm">Send test text to me</button>
+    </form>
+    <form method="post" action="/admin/draft/messages/clear"
+        onsubmit="return confirm('Clear the message log? Pending messages are kept.')">
+      <button type="submit" class="btn-sm btn-danger">Clear log</button>
+    </form>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Time</th><th>To</th><th>Type</th><th>Status</th><th>Message</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for n in notifications %}
+        {% set cls = {'sent': 'badge-complete', 'failed': 'badge-live'}.get(n.status, 'badge-pending') %}
+        <tr>
+          <td style="font-size:0.72rem;color:var(--muted);white-space:nowrap"
+              data-ts="{{ n.created_at.isoformat() }}"></td>
+          <td style="font-size:0.85rem">{{ n.drafter.name if n.drafter else 'Commissioner' }}</td>
+          <td><span class="badge badge-pending">{{ n.kind }}</span></td>
+          <td>
+            <span class="badge {{ cls }}">{{ n.status }}</span>
+            {% if n.last_error %}
+            <div style="font-size:0.65rem;color:var(--muted);margin-top:0.2rem;max-width:12rem">{{ n.last_error }}</div>
+            {% endif %}
+          </td>
+          <td style="font-size:0.75rem;max-width:24rem">{{ n.body }}</td>
+          <td>
+            <form method="post" action="/admin/draft/messages/{{ n.id }}/resend">
+              <button type="submit" class="btn-sm">Resend</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="empty">No messages yet</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ── Reset ── -->
+<form method="post" action="/admin/draft/reset"
+    onsubmit="return confirm('Delete the draft and all of its pick slots? (Blocked if any picks were made.)')">
+  <button type="submit" class="btn-sm btn-danger">Reset Draft</button>
+</form>
+{% endif %}
+
+<script>
+function copyLink(btn) {
+  const url = location.origin + btn.dataset.path;
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(url).then(() => {
+      btn.textContent = 'Copied';
+      setTimeout(() => btn.textContent = 'Copy link', 1500);
+    });
+  } else {
+    window.prompt('Copy this link:', url);   // clipboard API needs https
+  }
+}
+document.querySelectorAll('[data-ts]').forEach(el => {
+  el.textContent = new Date(el.dataset.ts).toLocaleString([], {
+    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+  });
+});
+</script>
+{% endblock %}

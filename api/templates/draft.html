@@ -1,0 +1,323 @@
+<!-- api/templates/draft.html -->
+{% extends "base.html" %}
+{% block title %}Draft — Omni Fantasy{% endblock %}
+
+{% block content %}
+<div class="page-title">Draft</div>
+<div class="page-subtitle">
+  {{ league.name }} &mdash;
+  {% if viewer %}
+    Signed in as {{ viewer.name }}{% if is_admin %} (admin){% endif %} &middot;
+    <a href="/draft/logout" style="color:var(--accent)">Not you?</a>
+  {% elif is_admin %}
+    Viewing as admin
+  {% else %}
+    Viewing as guest
+  {% endif %}
+</div>
+
+{% if error %}
+<div style="color:var(--red);font-size:0.8rem;margin-bottom:1rem;padding:0.5rem 0.75rem;
+    background:#7f1d1d22;border:1px solid #7f1d1d;border-radius:4px">{{ error }}</div>
+{% endif %}
+{% if ok %}
+<div style="color:var(--green);font-size:0.8rem;margin-bottom:1rem;padding:0.5rem 0.75rem;
+    background:#14532d44;border:1px solid #14532d;border-radius:4px">Pick recorded.</div>
+{% endif %}
+
+<!-- ── On the clock ── -->
+<div id="clock" class="clock {% if is_my_turn %}mine{% endif %}">
+  {% if draft.status == 'live' and current %}
+  <div>
+    <div class="clock-label">
+      {% if is_my_turn %}You're on the clock{% else %}On the clock{% endif %}
+      &middot; Round {{ current.round }} &middot; Pick {{ current.pick_number }}
+    </div>
+    <div class="clock-name">{{ current.drafter.name }}</div>
+  </div>
+  <div>
+    <div class="clock-label" style="text-align:right">Time remaining</div>
+    <div id="timer" class="clock-timer" data-deadline="{{ deadline_iso }}"></div>
+  </div>
+  {% elif draft.status == 'complete' %}
+  <div><div class="clock-name">Draft complete</div></div>
+  {% else %}
+  <div>
+    <div class="clock-label">Status</div>
+    <div class="clock-name">Draft hasn't started yet</div>
+  </div>
+  {% endif %}
+</div>
+
+<!-- ── Pick form ── -->
+{% if can_pick %}
+<div style="margin-bottom:2rem">
+  <div class="section-title">
+    {% if is_my_turn %}Make your pick{% else %}Admin: pick for {{ current.drafter.name }}{% endif %}
+  </div>
+
+  <div style="margin-bottom:0.75rem;font-size:0.8rem;color:var(--muted)">
+    {% if needed %}
+      Sports still needed ({{ slots_left }} pick{{ '' if slots_left == 1 else 's' }} left):
+      {% for n in needed %}<span class="chip need">{{ n }}</span>{% endfor %}
+      {% if forced %}
+      <div style="margin-top:0.4rem;color:var(--accent)">
+        {{ 'You' if is_my_turn else 'They' }} must take a new sport with every remaining pick.
+      </div>
+      {% endif %}
+    {% else %}
+      All sports covered &mdash; {{ slots_left }} flex pick{{ '' if slots_left == 1 else 's' }} left.
+    {% endif %}
+  </div>
+
+  <form id="pick-form" method="post" action="/draft/pick"
+      style="display:flex;flex-direction:column;gap:0.75rem;max-width:400px">
+    <div>
+      <label class="label-sm">Sport</label>
+      <select id="sport-select" class="input-sm" style="width:100%"></select>
+    </div>
+    <div>
+      <label class="label-sm">Team / Player</label>
+      <select id="team-select" name="team_id" class="input-sm" style="width:100%" required></select>
+    </div>
+    <button type="submit" class="btn" style="align-self:flex-start">Draft</button>
+  </form>
+</div>
+{% endif %}
+
+<!-- ── Tabs ── -->
+<div class="tabs">
+  <button type="button" class="tab active" data-panel="picks">Picks</button>
+  <button type="button" class="tab" data-panel="rosters">Rosters</button>
+  <button type="button" class="tab" data-panel="teams">Teams</button>
+  {% if show_stats %}<button type="button" class="tab" data-panel="stats">Stats</button>{% endif %}
+</div>
+
+<!-- Picks -->
+<div id="panel-picks" class="panel">
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:2.5rem">Rd</th>
+          <th style="width:2.5rem">#</th>
+          <th>Drafter</th>
+          <th>Sport</th>
+          <th>Pick</th>
+          <th>When</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr class="{% if r.is_current %}current-row{% endif %}">
+          <td class="rank">{{ r.round }}</td>
+          <td style="color:var(--muted)">{{ r.pick_number }}</td>
+          <td class="drafter-name" {% if viewer and r.drafter_id == viewer.id %}style="color:var(--accent)"{% endif %}>
+            {{ r.drafter }}
+          </td>
+          <td>{% if r.sport %}<span class="badge badge-pending">{{ r.sport }}</span>{% endif %}</td>
+          <td>
+            {% if r.team %}
+              <span style="font-family:var(--font-display);font-size:1.05rem;font-weight:600">{{ r.team }}</span>
+            {% elif r.is_current %}
+              <span style="color:var(--accent);font-size:0.8rem">on the clock</span>
+            {% else %}
+              <span style="color:var(--muted)">&mdash;</span>
+            {% endif %}
+          </td>
+          <td style="font-size:0.75rem;color:var(--muted);white-space:nowrap">
+            {% if r.picked_at %}
+              <span data-ts="{{ r.picked_at }}"></span>
+              {% if r.took %}<div style="font-size:0.65rem">took {{ r.took }}</div>{% endif %}
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Rosters -->
+<div id="panel-rosters" class="panel" style="display:none">
+  {% for r in rosters %}
+  <div class="card" style="margin-bottom:0.75rem">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:0.5rem">
+      <span class="drafter-name">{{ r.name }}</span>
+      <span style="font-size:0.7rem;color:var(--muted)">{{ r.picks|length }} picked &middot; {{ r.slots_left }} left</span>
+    </div>
+    <div class="picks">
+      {% for p in r.picks %}
+      <span class="pick-pill">
+        <span class="sport-tag">{{ p.sport }}</span>
+        <span class="team-name">{{ p.team }}</span>
+        {% if p.is_flex %}<span class="sport-tag">flex</span>{% endif %}
+      </span>
+      {% endfor %}
+      {% if not r.picks %}<span style="font-size:0.75rem;color:var(--muted)">No picks yet</span>{% endif %}
+    </div>
+    {% if r.remaining and r.picks %}
+    <div style="margin-top:0.5rem;font-size:0.7rem;color:var(--muted)">
+      Still needs: {% for s in r.remaining %}<span class="chip need">{{ s }}</span>{% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+<!-- Teams -->
+<div id="panel-teams" class="panel" style="display:none">
+  {% for sid, sp in pool.items() %}
+  <details class="card" style="margin-bottom:0.5rem">
+    <summary style="cursor:pointer;font-family:var(--font-display);font-size:1.05rem;font-weight:600">
+      {{ sp.name }}
+      <span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--muted);font-weight:400">
+        &mdash; {{ sp.left }} of {{ sp.teams|length }} left
+      </span>
+    </summary>
+    <div style="margin-top:0.6rem">
+      {% for t in sp.teams %}
+      <span class="chip {% if t.taken_by %}taken{% endif %}"
+          {% if t.taken_by %}title="Picked by {{ t.taken_by }}"{% endif %}>{{ t.name }}</span>
+      {% endfor %}
+    </div>
+  </details>
+  {% endfor %}
+</div>
+
+<!-- Stats -->
+{% if show_stats %}
+<div id="panel-stats" class="panel" style="display:none">
+  {% if draft.status != 'complete' %}
+  <div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.75rem">
+    Admin preview &mdash; drafters see this tab once the draft is complete.
+  </div>
+  {% endif %}
+
+  {% if stats %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Drafter</th>
+          <th style="text-align:right">Picks</th>
+          <th style="text-align:right">Avg</th>
+          <th style="text-align:right">Longest</th>
+          <th style="text-align:right">Shortest</th>
+          <th style="text-align:right">Over limit</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in stats %}
+        <tr>
+          <td class="drafter-name">{{ s.name }}</td>
+          <td style="text-align:right">{{ s.picks }}</td>
+          <td style="text-align:right">{{ s.avg }}</td>
+          <td style="text-align:right">{{ s.longest }}</td>
+          <td style="text-align:right">{{ s.shortest }}</td>
+          <td style="text-align:right">
+            {% if s.overdue %}<span style="color:var(--red)">{{ s.overdue }}</span>{% else %}&mdash;{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if stats_note %}
+  <div style="margin-top:0.75rem;font-size:0.75rem;color:var(--muted)">{{ stats_note }}</div>
+  {% endif %}
+  <div style="margin-top:0.25rem;font-size:0.7rem;color:var(--muted)">
+    Pick time = time from going on the clock to making the pick. "Over limit" counts picks that took longer than {{ draft.hours_per_pick }} hours.
+  </div>
+  {% else %}
+  <div class="empty">No picks yet</div>
+  {% endif %}
+</div>
+{% endif %}
+
+<script>
+// ── Tabs (remembered in the URL hash so auto-refresh keeps your place) ──
+function showPanel(name) {
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.panel === name));
+  document.querySelectorAll('.panel').forEach(p => p.style.display = (p.id === 'panel-' + name) ? '' : 'none');
+}
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => {
+  showPanel(b.dataset.panel);
+  history.replaceState(null, '', '#' + b.dataset.panel);
+}));
+const initial = location.hash.replace('#', '');
+if (initial && document.getElementById('panel-' + initial)) showPanel(initial);
+
+// ── Local-time formatting ──
+document.querySelectorAll('[data-ts]').forEach(el => {
+  el.textContent = new Date(el.dataset.ts).toLocaleString([], {
+    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+  });
+});
+
+// ── Countdown ──
+const timerEl = document.getElementById('timer');
+const clockEl = document.getElementById('clock');
+function fmt(ms) {
+  const s = Math.floor(Math.abs(ms) / 1000);
+  return Math.floor(s / 3600) + 'h ' + String(Math.floor((s % 3600) / 60)).padStart(2, '0') + 'm';
+}
+function tick() {
+  if (!timerEl || !timerEl.dataset.deadline) return;
+  const ms = new Date(timerEl.dataset.deadline) - new Date();
+  timerEl.classList.remove('warn', 'over');
+  clockEl.classList.remove('overdue');
+  if (ms <= 0) {
+    timerEl.textContent = 'OVERDUE ' + fmt(ms);
+    timerEl.classList.add('over');
+    clockEl.classList.add('overdue');
+  } else {
+    timerEl.textContent = fmt(ms);
+    if (ms < 3 * 3600 * 1000) timerEl.classList.add('warn');
+  }
+}
+tick();
+setInterval(tick, 30000);
+
+// ── Refresh when someone picks ──
+const VERSION = {{ version|tojson }};
+setInterval(async () => {
+  try {
+    const r = await fetch('/draft/state', { cache: 'no-store' });
+    const j = await r.json();
+    if (j.version !== VERSION) location.reload();
+  } catch (e) {}
+}, 15000);
+
+{% if can_pick %}
+// ── Pick form: team list follows the sport ──
+const OPTIONS = {{ options|tojson }};
+const sportSel = document.getElementById('sport-select');
+const teamSel  = document.getElementById('team-select');
+Object.entries(OPTIONS).forEach(([slug, s]) => {
+  const o = document.createElement('option');
+  o.value = slug;
+  o.textContent = s.name + ' (' + s.teams.length + ' left)';
+  sportSel.appendChild(o);
+});
+function fillTeams() {
+  teamSel.innerHTML = '';
+  const s = OPTIONS[sportSel.value];
+  if (!s) return;
+  s.teams.forEach(t => {
+    const o = document.createElement('option');
+    o.value = t.id;
+    o.textContent = t.name;
+    teamSel.appendChild(o);
+  });
+}
+sportSel.addEventListener('change', fillTeams);
+fillTeams();
+
+document.getElementById('pick-form').addEventListener('submit', function (e) {
+  const team = teamSel.options[teamSel.selectedIndex];
+  if (!team || !confirm('Draft ' + team.textContent + '?')) e.preventDefault();
+});
+{% endif %}
+</script>
+{% endblock %}

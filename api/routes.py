@@ -847,6 +847,7 @@ def admin_add_pick(
     team_id: int = Form(...),
     is_flex: bool = Form(False),
     db: Session = Depends(get_db)
+    
 ):
     if not is_admin(request):
         return RedirectResponse(url="/admin/login")
@@ -857,7 +858,7 @@ def admin_add_pick(
 
     # check not already picked
     existing = db.query(models.Pick).filter_by(
-        drafter_id=drafter_id, team_id=team_id
+        league_id=drafter.league_id, team_id=team_id
     ).first()
     if not existing:
         # pick number = next in sequence

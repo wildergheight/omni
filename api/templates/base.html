@@ -8,6 +8,31 @@
   <link rel="stylesheet" href="/static/style.css">
   {% block head %}{% endblock %}
 </head>
+<script>
+// Keep scroll position across form submit -> redirect -> reload
+(function () {
+  const KEY = 'scrollRestore';
+
+  document.addEventListener('submit', function (e) {
+    if (e.defaultPrevented) return;   // e.g. a confirm() that was cancelled
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify({
+        path: location.pathname, y: window.scrollY, t: Date.now()
+      }));
+    } catch (_) {}
+  });
+
+  window.addEventListener('load', function () {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+      sessionStorage.removeItem(KEY);
+      if (saved && saved.path === location.pathname && Date.now() - saved.t < 10000) {
+        window.scrollTo(0, saved.y);
+      }
+    } catch (_) {}
+  });
+})();
+</script>
 <body>
   <nav>
     <a href="/" class="logo">Omni Fantasy</a>
@@ -15,6 +40,7 @@
     <a href="/drafters" {% if active == 'drafters' %}class="active"{% endif %}>Drafters</a>
     <a href="/schedule" {% if active == 'schedule' %}class="active"{% endif %}>Schedule</a>
     <a href="/sports" {% if active == 'sports' %}class="active"{% endif %}>Sports</a>
+    {% if draft_tab_visible() %}<a href="/draft" {% if active == 'draft' %}class="active"{% endif %}>Draft</a>{% endif %}
     <a href="/admin" {% if active == 'admin' %}class="active"{% endif %}>Admin</a>
   </nav>
   <div class="container">

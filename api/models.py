@@ -1,5 +1,7 @@
 # api/models.py
-from sqlalchemy import Column, Integer, String, Float, Boolean, ForeignKey, Enum
+import secrets
+from datetime import datetime, timezone
+from sqlalchemy import Column, Integer, String, Float, Boolean, ForeignKey, Enum, DateTime, UniqueConstraint
 from sqlalchemy.orm import relationship
 import enum
 from database import Base
@@ -58,9 +60,13 @@ class Drafter(Base):
     league = relationship("League", back_populates="drafters")
     picks  = relationship("Pick", back_populates="drafter")
 
+    phone        = Column(String)   # 10 digits, used for draft texts
+    access_token = Column(String, unique=True, default=lambda: secrets.token_hex(6))
+
 
 class Pick(Base):
     __tablename__ = "picks"
+    __table_args__ = (UniqueConstraint("league_id", "team_id", name="uq_picks_league_team"),)
 
     id          = Column(Integer, primary_key=True)
     drafter_id  = Column(Integer, ForeignKey("drafters.id"), nullable=False)
@@ -71,6 +77,8 @@ class Pick(Base):
 
     drafter = relationship("Drafter", back_populates="picks")
     team    = relationship("Team", back_populates="picks")
+
+    
 
 
 class Result(Base):
@@ -95,3 +103,57 @@ class Result(Base):
     sport = relationship("Sport", back_populates="results")
     team  = relationship("Team", back_populates="results")
     is_finalized = Column(Boolean, default=False)
+
+class Draft(Base):
+    __tablename__ = "drafts"
+
+    id             = Column(Integer, primary_key=True)
+    league_id      = Column(Integer, ForeignKey("leagues.id"), nullable=False, unique=True)
+    status         = Column(String, nullable=False, default="setup")  # setup | live | complete
+    rounds         = Column(Integer, nullable=False, default=12)
+    hours_per_pick = Column(Integer, nullable=False, default=8)
+    visible        = Column(Boolean, nullable=False, default=False)   # show/hide the Draft tab
+    started_at     = Column(DateTime(timezone=True))
+
+    slots = relationship("DraftSlot", order_by="DraftSlot.pick_number",
+                         cascade="all, delete-orphan")
+
+
+class DraftSlot(Base):
+    __tablename__ = "draft_slots"
+    __table_args__ = (UniqueConstraint("draft_id", "pick_number", name="uq_slot_draft_pick"),)
+
+    id          = Column(Integer, primary_key=True)
+    draft_id    = Column(Integer, ForeignKey("drafts.id"), nullable=False)
+    pick_number = Column(Integer, nullable=False)
+    round       = Column(Integer, nullable=False)
+    drafter_id  = Column(Integer, ForeignKey("drafters.id"), nullable=False)
+    team_id     = Column(Integer, ForeignKey("teams.id"))        # NULL until picked
+    on_clock_at      = Column(DateTime(timezone=True))
+    picked_at        = Column(DateTime(timezone=True))
+    reminder_sent_at = Column(DateTime(timezone=True))           # phase 3
+    overdue_sent_at  = Column(DateTime(timezone=True))           # phase 3
+
+    drafter = relationship("Drafter")
+    team    = relationship("Team")
+
+class Notification(Base):
+    """Outbox + log of every message the site tries to send."""
+    __tablename__ = "notifications"
+
+    id         = Column(Integer, primary_key=True)
+    created_at = Column(DateTime(timezone=True), nullable=False,
+                        default=lambda: datetime.now(timezone.utc))
+    drafter_id = Column(Integer, ForeignKey("drafters.id", ondelete="SET NULL"))  # NULL = commissioner
+    slot_id    = Column(Integer, ForeignKey("draft_slots.id", ondelete="SET NULL"))
+    kind       = Column(String, nullable=False)    # on_clock | reminder | overdue | alert | test
+    channel    = Column(String, nullable=False, default="sms")   # sms | telegram
+    to_phone   = Column(String)
+    body       = Column(String, nullable=False)
+    status     = Column(String, nullable=False, default="pending")  # pending | sent | failed | skipped
+    attempts   = Column(Integer, nullable=False, default=0)
+    last_error = Column(String)
+    sent_at    = Column(DateTime(timezone=True))
+
+    drafter = relationship("Drafter")
+    slot    = relationship("DraftSlot")

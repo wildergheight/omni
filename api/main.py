@@ -5,7 +5,10 @@ from fastapi.templating import Jinja2Templates
 from database import engine, Base, SessionLocal
 from apscheduler.schedulers.background import BackgroundScheduler
 import models
+import os
 from routes import router
+from notify import run_draft_tick
+from draft_routes import router as draft_router
 
 # This creates all tables on startup if they don't exist yet
 Base.metadata.create_all(bind=engine)
@@ -13,6 +16,7 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI(title="Omni Fantasy")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 app.include_router(router)
+app.include_router(draft_router)
 
 @app.get("/")
 def root():
@@ -31,9 +35,12 @@ def run_ingest():
         db.close()
 
 scheduler = BackgroundScheduler()
-scheduler.add_job(run_ingest, "cron", hour="*/6")  # every 6 hours
+if os.getenv("ENABLE_SCHEDULER", "true").lower() == "true":
+    scheduler.add_job(run_ingest, "cron", hour="*/6")
+scheduler.add_job(run_draft_tick, "interval", minutes=1, max_instances=1, coalesce=True)
 scheduler.start()
 
 @app.on_event("shutdown")
 def shutdown_scheduler():
-    scheduler.shutdown()
+    if scheduler.running:
+        scheduler.shutdown()

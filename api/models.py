@@ -1,7 +1,7 @@
 # api/models.py
 import secrets
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Float, Boolean, ForeignKey, Enum, DateTime, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Float, Boolean, ForeignKey, Enum, DateTime, UniqueConstraint, JSON
 from sqlalchemy.orm import relationship
 import enum
 from database import Base
@@ -157,3 +157,14 @@ class Notification(Base):
 
     drafter = relationship("Drafter")
     slot    = relationship("DraftSlot")
+
+class SeasonArchive(Base):
+    __tablename__ = "season_archives"
+
+    id          = Column(Integer, primary_key=True)
+    league_id   = Column(Integer)  # no FK on purpose, so an archive survives league deletion
+    label       = Column(String, nullable=False)
+    league_name = Column(String, nullable=False)
+    season_year = Column(Integer, nullable=False)
+    archived_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    data        = Column(JSON, nullable=False)

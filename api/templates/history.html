@@ -1,0 +1,50 @@
+<!-- api/templates/history.html -->
+{% extends "base.html" %}
+{% block title %}History — Omni Fantasy{% endblock %}
+
+{% block content %}
+<div class="page-title">History</div>
+<div class="page-subtitle">Past seasons</div>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Season</th>
+        <th>Winner</th>
+        <th style="text-align:right">Points</th>
+        <th>Archived</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in archives %}
+      <tr>
+        <td>
+          <div class="drafter-name">
+            <a href="/history/{{ a.id }}">{{ a.label }}</a>
+          </div>
+        </td>
+        <td>
+          {% if a.data.standings %}
+            <span style="font-family:var(--font-display);font-size:1.05rem;font-weight:600">
+              {{ a.data.standings[0].drafter }}
+            </span>
+          {% else %}
+            <span style="color:var(--muted)">—</span>
+          {% endif %}
+        </td>
+        <td class="points">
+          {% if a.data.standings %}{{ a.data.standings[0].total_points|int }}{% endif %}
+        </td>
+        <td style="color:var(--muted);font-size:0.8rem">
+          {{ a.archived_at.strftime('%b %d, %Y') }}
+        </td>
+      </tr>
+      {% endfor %}
+      {% if not archives %}
+      <tr><td colspan="4" class="empty">No archived seasons yet.</td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

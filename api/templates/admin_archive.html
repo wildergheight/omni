@@ -1,0 +1,70 @@
+<!-- api/templates/admin_archive.html -->
+{% extends "base.html" %}
+{% block title %}Season Archive — Admin{% endblock %}
+
+{% block content %}
+<div style="margin-bottom:0.25rem">
+  <a href="/admin" style="color:var(--muted);font-size:0.75rem;letter-spacing:0.06em;
+      text-transform:uppercase;text-decoration:none">← Back to Admin</a>
+</div>
+
+<div class="page-title">Season Archive</div>
+<div class="page-subtitle">Freeze a league's standings and every sport's results</div>
+
+<!-- Create archive -->
+<div style="margin-bottom:2rem">
+  <div style="font-family:var(--font-display);font-size:1.1rem;font-weight:600;
+      letter-spacing:0.04em;text-transform:uppercase;margin-bottom:0.75rem">
+    Archive a Season
+  </div>
+  <p style="font-size:0.8rem;color:var(--muted);max-width:520px;margin-bottom:0.75rem">
+    Saves a copy of the current standings and each sport's top 8. Live data is not changed.
+    Mark sports complete and finalize tennis first so the snapshot is final.
+  </p>
+  <form method="post" action="/admin/archive"
+      style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:flex-end"
+      onsubmit="return confirm('Archive the current results for this league?')">
+    <select name="league_id" class="input-sm">
+      {% for league in leagues %}
+        <option value="{{ league.id }}">{{ league.name }} ({{ league.season_year }})</option>
+      {% endfor %}
+    </select>
+    <input type="text" name="label" placeholder="Label (optional)" class="input-sm">
+    <button type="submit" class="btn">Archive Season</button>
+  </form>
+</div>
+
+<!-- Existing archives -->
+<div>
+  <div style="font-family:var(--font-display);font-size:1.1rem;font-weight:600;
+      letter-spacing:0.04em;text-transform:uppercase;margin-bottom:0.75rem">
+    Saved Archives
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Label</th><th>Archived</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for a in archives %}
+        <tr>
+          <td style="font-family:var(--font-display);font-size:1rem">{{ a.label }}</td>
+          <td style="color:var(--muted);font-size:0.8rem">{{ a.archived_at.strftime('%b %d, %Y') }}</td>
+          <td style="text-align:right">
+            <div style="display:flex;gap:0.5rem;justify-content:flex-end">
+              <a href="/history/{{ a.id }}" class="btn-sm">View</a>
+              <form method="post" action="/admin/archive/{{ a.id }}/delete"
+                  onsubmit="return confirm('Delete this archive? This cannot be undone.')">
+                <button type="submit" class="btn-sm btn-danger">Delete</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="3" class="empty">No archives yet</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

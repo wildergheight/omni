@@ -1,0 +1,182 @@
+<!-- api/templates/history_season.html -->
+{% extends "base.html" %}
+{% block title %}{{ archive.label }} — Omni Fantasy{% endblock %}
+
+{% block content %}
+<div style="margin-bottom:0.25rem">
+  <a href="/history" style="color:var(--muted);font-size:0.75rem;letter-spacing:0.06em;text-transform:uppercase;text-decoration:none">
+    ← All Seasons
+  </a>
+</div>
+
+<div class="page-title">{{ archive.label }}</div>
+<div class="page-subtitle">
+  {{ archive.league_name }} &mdash; {{ archive.season_year }} Season &mdash; Archived {{ archive.archived_at.strftime('%b %d, %Y') }}
+</div>
+
+<!-- Tabs -->
+<div style="margin-bottom:1.5rem;display:flex;gap:0.5rem;flex-wrap:wrap">
+  {% for key, label, href in [
+      ('standings', 'Standings', '/history/' ~ archive.id),
+      ('sports', 'Sports Results', '/history/' ~ archive.id ~ '/sports')
+  ] %}
+  <a href="{{ href }}"
+      style="padding:0.3rem 0.75rem;border-radius:4px;font-size:0.75rem;
+             letter-spacing:0.06em;text-transform:uppercase;text-decoration:none;
+             border:1px solid {% if tab == key %}var(--accent){% else %}var(--border){% endif %};
+             color:{% if tab == key %}var(--accent){% else %}var(--muted){% endif %};
+             background:{% if tab == key %}var(--accent-dim){% else %}transparent{% endif %}">
+    {{ label }}
+  </a>
+  {% endfor %}
+</div>
+
+{% if tab == 'standings' %}
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th style="width:3rem">#</th>
+        <th>Drafter</th>
+        <th>Teams</th>
+        <th style="text-align:right">Points</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for entry in data.standings %}
+      <tr>
+        <td class="rank rank-{{ loop.index }}">{{ loop.index }}</td>
+        <td>
+          <div class="drafter-name">{{ entry.drafter }}</div>
+        </td>
+        <td>
+          <div class="picks">
+            {% for pick in entry.picks %}
+            <span class="pick-pill {% if pick.points > 0 %}scored{% endif %}">
+              <span class="sport-tag">{{ pick.sport_abbrev }}</span>
+              <span class="team-name">{{ pick.team }}</span>
+              {% if pick.points > 0 %}
+                <span style="color:var(--accent);font-size:0.65rem">
+                  {{ pick.placement_label }} +{{ pick.points|int }}
+                </span>
+              {% endif %}
+            </span>
+            {% endfor %}
+          </div>
+        </td>
+        <td class="points">
+          {{ entry.total_points|int }}
+          <div class="pts-label">pts</div>
+        </td>
+      </tr>
+      {% endfor %}
+      {% if not data.standings %}
+      <tr><td colspan="4" class="empty">No drafters were recorded in this snapshot.</td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+
+{% else %}
+
+<!-- Sport selector -->
+<div style="margin-bottom:1.5rem;display:flex;gap:0.5rem;flex-wrap:wrap">
+  {% for sport in sports %}
+  <a href="/history/{{ archive.id }}/sports?sport_slug={{ sport.slug }}"
+      style="padding:0.3rem 0.75rem;border-radius:4px;font-size:0.75rem;
+             letter-spacing:0.06em;text-transform:uppercase;text-decoration:none;
+             border:1px solid {% if selected and sport.slug == selected.slug %}var(--accent){% else %}var(--border){% endif %};
+             color:{% if selected and sport.slug == selected.slug %}var(--accent){% else %}var(--muted){% endif %};
+             background:{% if selected and sport.slug == selected.slug %}var(--accent-dim){% else %}transparent{% endif %}">
+    {{ sport.name }}
+  </a>
+  {% endfor %}
+</div>
+
+{% if selected %}
+<div style="margin-bottom:0.5rem;display:flex;align-items:center;gap:0.75rem">
+  <span style="font-family:var(--font-display);font-size:1.3rem;font-weight:700">
+    {{ selected.name }}
+  </span>
+  <span style="font-size:0.75rem;color:var(--muted)">{{ selected.season_year }}</span>
+</div>
+
+{% if selected.results %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th style="width:3rem">Finish</th>
+        <th>Team / Player</th>
+        <th>Drafted By</th>
+        <th style="text-align:right">Points</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in selected.results %}
+      <tr style="{% if not r.drafter %}opacity:0.5{% endif %}">
+        <td>
+          <span style="font-family:var(--font-display);font-size:1.1rem;font-weight:700;
+              color:{% if r.placement == 1 %}var(--accent){% elif r.placement == 2 %}#9ca3af{% else %}var(--muted){% endif %}">
+            {{ r.placement_label }}
+          </span>
+        </td>
+        <td>
+          <span style="font-family:var(--font-display);font-size:1.05rem;font-weight:600">
+            {{ r.team }}
+          </span>
+        </td>
+        <td>
+          {% if r.drafter %}
+            <span style="font-size:0.875rem">{{ r.drafter }}</span>
+          {% else %}
+            <span style="color:var(--muted);font-size:0.8rem;font-style:italic">Undrafted</span>
+          {% endif %}
+        </td>
+        <td style="text-align:right">
+          <span style="font-family:var(--font-display);font-size:1.1rem;font-weight:700;
+              color:{% if r.drafter %}var(--accent){% else %}var(--muted){% endif %}">
+            {% if r.points > 0 %}+{{ r.points|int }}{% else %}—{% endif %}
+          </span>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Draft coverage summary -->
+{% set drafted_count = selected.results | selectattr("drafter") | list | length %}
+{% set total_count = selected.results | length %}
+{% set drafted_pts = selected.results | selectattr("drafter") | sum(attribute="points") %}
+{% set total_pts = selected.results | sum(attribute="points") %}
+
+<div style="margin-top:1rem;display:flex;gap:1.5rem;font-size:0.8rem;color:var(--muted);flex-wrap:wrap">
+  <span>
+    <span style="color:var(--text)">{{ drafted_count }}/{{ total_count }}</span>
+    teams drafted
+  </span>
+  <span>
+    <span style="color:var(--accent)">{{ drafted_pts|int }}</span>/{{ total_pts|int }} pts captured
+  </span>
+  {% if total_pts > 0 %}
+  <span>
+    <span style="color:var(--text)">
+      {{ ((drafted_pts / total_pts) * 100) | round(0) | int }}%
+    </span>
+    efficiency
+  </span>
+  {% endif %}
+</div>
+
+{% else %}
+<div class="empty">No results were recorded for {{ selected.name }} in this season.</div>
+{% endif %}
+
+{% else %}
+<div class="empty">No sports were recorded in this snapshot.</div>
+{% endif %}
+
+{% endif %}
+{% endblock %}

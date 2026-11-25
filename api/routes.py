@@ -96,7 +96,7 @@ SPORT_SCHEDULE = {
     },
     "f1": {
         "events": [
-            {"name": "F1 Season", "start": date(2026, 3, 15), "end": date(2026, 11, 22)},
+            {"name": "F1 Season", "start": date(2026, 3, 15), "end": date(2026, 12, 6)},
         ]
     },
 }

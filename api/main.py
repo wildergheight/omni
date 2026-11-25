@@ -9,6 +9,7 @@ import os
 from routes import router
 from notify import run_draft_tick
 from draft_routes import router as draft_router
+from archive import router as archive_router
 
 # This creates all tables on startup if they don't exist yet
 Base.metadata.create_all(bind=engine)
@@ -17,6 +18,8 @@ app = FastAPI(title="Omni Fantasy")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 app.include_router(router)
 app.include_router(draft_router)
+app.include_router(archive_router)
+
 
 @app.get("/")
 def root():

@@ -1,0 +1,67 @@
+<!-- api/templates/admin_teams.html -->
+{% extends "base.html" %}
+{% block title %}Edit Teams — Admin{% endblock %}
+
+{% block content %}
+<div style="margin-bottom:0.25rem">
+  <a href="/admin?league={{ league.id }}" style="color:var(--muted);font-size:0.75rem;letter-spacing:0.06em;
+      text-transform:uppercase;text-decoration:none">← Back to Admin</a>
+</div>
+
+<div class="page-title">Edit Teams</div>
+<div class="page-subtitle">{{ league.name }} &mdash; {{ league.season_year }}</div>
+
+{% if notice %}
+<div style="font-size:0.8rem;margin-bottom:1rem;padding:0.5rem 0.75rem;border-radius:4px;
+    {% if kind == 'error' %}color:var(--red);background:#7f1d1d22;border:1px solid #7f1d1d
+    {% else %}color:var(--green);background:#14532d44;border:1px solid #14532d{% endif %}">{{ notice }}</div>
+{% endif %}
+
+<div style="font-size:0.8rem;color:var(--muted);margin-bottom:1.25rem;max-width:560px">
+  Add or remove teams and players for this league only. A team that has been drafted, used in the draft,
+  or has results can't be removed. Re-running the seed re-adds anything still listed in the CSV files.
+</div>
+
+{% for item in data %}
+<details class="card" style="margin-bottom:0.6rem">
+  <summary style="cursor:pointer;font-family:var(--font-display);font-size:1.05rem;font-weight:600">
+    {{ item.sport.name }}
+    <span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--muted);font-weight:400">
+      &mdash; {{ item.teams|length }} teams &middot; season {{ item.sport.season_year }}
+    </span>
+  </summary>
+
+  <form method="post" action="/admin/teams/add" style="margin:0.75rem 0;display:flex;flex-direction:column;gap:0.5rem;max-width:420px">
+    <input type="hidden" name="sport_id" value="{{ item.sport.id }}">
+    <textarea name="names" rows="3" class="input-sm" style="width:100%"
+        placeholder="Add {{ item.sport.name }} teams / players — one per line"></textarea>
+    <button type="submit" class="btn-sm" style="align-self:flex-start">+ Add</button>
+  </form>
+
+  <div class="table-wrap">
+    <table>
+      <tbody>
+        {% for t in item.teams %}
+        <tr>
+          <td style="font-size:0.9rem">{{ t.name }}</td>
+          <td style="font-size:0.75rem;color:var(--muted)">{{ t.used or '' }}</td>
+          <td style="text-align:right;width:6rem">
+            {% if not t.used %}
+            <form method="post" action="/admin/teams/{{ t.id }}/delete"
+                onsubmit="return confirm('Remove {{ t.name|replace("'", "") }} from {{ item.sport.name }}?')">
+              <button type="submit" class="btn-sm btn-danger">Remove</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="3" class="empty">No teams yet</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</details>
+{% else %}
+<div class="empty">This league has no sports yet &mdash; run the seed from the admin page first.</div>
+{% endfor %}
+{% endblock %}

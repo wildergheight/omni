@@ -4,11 +4,24 @@
 
 {% block content %}
 <div style="margin-bottom:0.25rem">
-  <a href="/admin" style="color:var(--muted);font-size:0.75rem;letter-spacing:0.06em;
+  <a href="/admin?league={{ league.id }}" style="color:var(--muted);font-size:0.75rem;letter-spacing:0.06em;
       text-transform:uppercase;text-decoration:none">← Back to Admin</a>
 </div>
 <div class="page-title">Draft Setup</div>
 <div class="page-subtitle">{{ league.name }} &mdash; {{ league.season_year }}</div>
+
+{% if leagues|length > 1 %}
+<div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:1.25rem">
+  <span style="font-size:0.7rem;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase">Draft for</span>
+  <select class="input-sm" onchange="location.href='/admin/draft?league=' + this.value">
+    {% for l in leagues %}
+    <option value="{{ l.id }}" {% if l.id == league.id %}selected{% endif %}>
+      {{ l.name }} ({{ l.season_year }}){% if l.is_archived %} — retired{% endif %}
+    </option>
+    {% endfor %}
+  </select>
+</div>
+{% endif %}
 
 {% if error %}
 <div style="color:var(--red);font-size:0.8rem;margin-bottom:1rem;padding:0.5rem 0.75rem;
@@ -29,7 +42,7 @@
     {% elif draft.status == 'complete' %}<span class="badge badge-complete">Complete</span>
     {% else %}<span class="badge badge-pending">Setup</span>{% endif %}
 
-    <form method="post" action="/admin/draft/visibility">
+    <form method="post" action="/admin/draft/visibility?league={{ league.id }}">
       <button type="submit" class="btn-sm">
         Draft tab: {{ "Visible" if draft.visible else "Hidden" }} (click to toggle)
       </button>
@@ -37,7 +50,7 @@
   </div>
   {% endif %}
 
-  <form method="post" action="/admin/draft/settings"
+  <form method="post" action="/admin/draft/settings?league={{ league.id }}"
       style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:flex-end">
     <div>
       <label class="label-sm">Rounds</label>
@@ -54,11 +67,51 @@
   </form>
 </div>
 
+<!-- ── Phone relay (site-wide, so it shows even before a draft exists) ── -->
+<div style="margin-bottom:2rem">
+  <div class="section-title">Text Relay</div>
+  <div class="card" style="margin-bottom:1rem;max-width:560px">
+    <div style="font-size:0.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.4rem">
+      Phone relay (SMS Gateway)
+    </div>
+    <div style="font-size:0.85rem;margin-bottom:0.6rem">
+      {% if relay.configured %}
+        Sending to <code>{{ relay.effective }}</code>
+        <span style="color:var(--muted);font-size:0.75rem">({{ relay.source }})</span>
+      {% else %}
+        <span style="color:var(--red)">No relay address set</span>
+      {% endif %}
+    </div>
+    <form method="post" action="/admin/draft/relay?league={{ league.id }}"
+        style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;margin-bottom:0.5rem">
+      <input type="text" name="relay" value="{{ relay.override }}" class="input-sm" style="width:16rem"
+          placeholder="e.g. 100.64.0.12 or 100.64.0.12:8080" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="submit" class="btn-sm">Save</button>
+    </form>
+    <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
+      <form method="post" action="/admin/draft/relay/check?league={{ league.id }}">
+        <button type="submit" class="btn-sm">Check connection</button>
+      </form>
+      {% if relay.override %}
+      <form method="post" action="/admin/draft/relay?league={{ league.id }}">
+        <input type="hidden" name="relay" value="">
+        <button type="submit" class="btn-sm btn-muted">Use .env default</button>
+      </form>
+      {% endif %}
+    </div>
+    <div style="font-size:0.7rem;color:var(--muted);margin-top:0.6rem">
+      Enter just the phone's address; the port and path default to what's in .env (or 8080 and /message).
+      Use the phone's <strong>Tailscale</strong> IP (100.x.x.x), which stays the same on any network, rather than its Wi&#8209;Fi address.
+      This applies to every league.
+    </div>
+  </div>
+</div>
+
 {% if draft %}
 <!-- ── Order ── -->
 <div style="margin-bottom:2rem">
   <div class="section-title">Round 1 Order</div>
-  <form method="post" action="/admin/draft/order">
+  <form method="post" action="/admin/draft/order?league={{ league.id }}">
     <div class="table-wrap" style="margin-bottom:0.75rem">
       <table>
         <thead><tr><th style="width:6rem">Pick</th><th>Drafter</th></tr></thead>
@@ -80,7 +133,7 @@
     {% if draft.status == 'setup' %}
     <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
       <button type="submit" class="btn">Save Order &amp; Build Snake</button>
-      <button type="submit" formaction="/admin/draft/randomize" class="btn-sm"
+      <button type="submit" formaction="/admin/draft/randomize?league={{ league.id }}" class="btn-sm"
           onclick="return confirm('Randomize the draft order? This rebuilds all pick slots.')">
         Randomize
       </button>
@@ -121,7 +174,7 @@
 
   <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.75rem">
     {% if draft.status == 'setup' %}
-    <form method="post" action="/admin/draft/start"
+    <form method="post" action="/admin/draft/start?league={{ league.id }}"
         onsubmit="return confirm('Start the draft? Pick 1 goes on the clock and the order locks.')">
       <button type="submit" class="btn">Start Draft</button>
     </form>
@@ -129,13 +182,13 @@
 
     {% set done = draft.slots | selectattr('team_id') | list %}
     {% if done %}
-    <form method="post" action="/admin/draft/undo"
+    <form method="post" action="/admin/draft/undo?league={{ league.id }}"
         onsubmit="return confirm('Undo pick #{{ done[-1].pick_number }} ({{ done[-1].drafter.name }}: {{ done[-1].team.name|trim }})?')">
       <button type="submit" class="btn-sm btn-danger">Undo last pick (#{{ done[-1].pick_number }})</button>
     </form>
     {% endif %}
 
-    <a href="/draft" class="btn-sm" style="text-decoration:none">View draft page →</a>
+    <a href="/draft?league={{ league.id }}" class="btn-sm" style="text-decoration:none">View draft page →</a>
   </div>
 </div>
 {% endif %}
@@ -171,16 +224,17 @@
 <!-- ── Messages ── -->
 <div style="margin-bottom:2rem">
   <div class="section-title">Messages</div>
+
   <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.75rem">
     {% if notify_enabled %}
       <span class="badge badge-complete">Texting ON</span>
     {% else %}
       <span class="badge badge-pending">Texting OFF &mdash; messages are logged, not sent</span>
     {% endif %}
-    <form method="post" action="/admin/draft/test-message">
+    <form method="post" action="/admin/draft/test-message?league={{ league.id }}">
       <button type="submit" class="btn-sm">Send test text to me</button>
     </form>
-    <form method="post" action="/admin/draft/messages/clear"
+    <form method="post" action="/admin/draft/messages/clear?league={{ league.id }}"
         onsubmit="return confirm('Clear the message log? Pending messages are kept.')">
       <button type="submit" class="btn-sm btn-danger">Clear log</button>
     </form>
@@ -207,7 +261,7 @@
           </td>
           <td style="font-size:0.75rem;max-width:24rem">{{ n.body }}</td>
           <td>
-            <form method="post" action="/admin/draft/messages/{{ n.id }}/resend">
+            <form method="post" action="/admin/draft/messages/{{ n.id }}/resend?league={{ league.id }}">
               <button type="submit" class="btn-sm">Resend</button>
             </form>
           </td>
@@ -221,7 +275,7 @@
 </div>
 
 <!-- ── Reset ── -->
-<form method="post" action="/admin/draft/reset"
+<form method="post" action="/admin/draft/reset?league={{ league.id }}"
     onsubmit="return confirm('Delete the draft and all of its pick slots? (Blocked if any picks were made.)')">
   <button type="submit" class="btn-sm btn-danger">Reset Draft</button>
 </form>

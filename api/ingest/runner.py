@@ -1,6 +1,6 @@
 # api/ingest/runner.py
 from sqlalchemy.orm import Session
-from models import Sport, Team, Result
+from models import Sport, Team, Result, League
 from scoring import points_for_placement
 # from ingest.bracket import fetch_bracket
 from ingest.f1 import fetch_f1_standings
@@ -45,13 +45,10 @@ def upsert_result(team: Team, sport: Sport, placement: int, db: Session):
     print(f"  ✓ {team.name}: {placement} place → {points} pts")
 
 
-def ingest_sport(slug: str, db: Session):
-    sport = db.query(Sport).filter_by(slug=slug).first()
-    if not sport:
-        print(f"Sport '{slug}' not found in DB")
-        return
-
-    print(f"\nIngesting {sport.name}...")
+def ingest_sport(sport: Sport, db: Session):
+    """Ingest one Sport row (a specific league's copy of a sport)."""
+    slug = sport.slug
+    print(f"\nIngesting {sport.name} (league {sport.league_id}, season {sport.season_year})...")
 
     if sport.scoring_type.value == "bracket":
         if slug == "nhl":
@@ -65,7 +62,8 @@ def ingest_sport(slug: str, db: Session):
         elif slug == "cfb":
             placements = fetch_cfb_bracket(sport.season_year)
         else:
-            placements = fetch_bracket(slug, sport.season_year)
+            print(f"  No automatic ingest for '{slug}' yet.")
+            return
     elif sport.scoring_type.value == "f1":
         placements = fetch_f1_standings(sport.season_year)
     elif sport.scoring_type.value == "golf":
@@ -98,9 +96,24 @@ def ingest_sport(slug: str, db: Session):
     print(f"  Done.")
 
 
-def ingest_all(db: Session):
-    for slug in ["nhl", "nba", "nfl", "mlb", "ncaam", "cfb", "f1", "golf"]:
+def ingest_all(db: Session, league_id: int | None = None):
+    """
+    Ingest every sport of every league that isn't archived (or just one league).
+    Each Sport row is ingested with its own season_year, so two seasons can run side by side.
+    """
+    q = (
+        db.query(Sport)
+        .join(League, Sport.league_id == League.id)
+        .order_by(Sport.league_id, Sport.id)
+    )
+    if league_id is not None:
+        q = q.filter(Sport.league_id == league_id)
+    else:
+        q = q.filter(League.is_archived.is_(False))
+
+    for sport in q.all():
         try:
-            ingest_sport(slug, db)
+            ingest_sport(sport, db)
         except Exception as e:
-            print(f"  ✗ {slug} failed: {e}")
+            db.rollback()
+            print(f"  ✗ {sport.slug} (league {sport.league_id}) failed: {e}")

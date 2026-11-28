@@ -17,13 +17,17 @@ class ScoringType(enum.Enum):
 class Sport(Base):
     __tablename__ = "sports"
 
+    __table_args__ = (UniqueConstraint("league_id", "slug", name="uq_sports_league_slug"),)
+
     id           = Column(Integer, primary_key=True)
+    league_id    = Column(Integer, ForeignKey("leagues.id"), nullable=False)  # each league owns its sports
     name         = Column(String, nullable=False)          # e.g. "NHL", "Golf (PGA)"
-    slug         = Column(String, unique=True, nullable=False)  # e.g. "nhl", "golf"
+    slug         = Column(String, nullable=False)          # e.g. "nhl", "golf" (unique per league)
     scoring_type = Column(Enum(ScoringType), nullable=False)
     season_year  = Column(Integer, nullable=False)         # e.g. 2026
     is_complete  = Column(Boolean, default=False)          # flip when results are final
 
+    league  = relationship("League", back_populates="sports")
     teams   = relationship("Team", back_populates="sport")
     results = relationship("Result", back_populates="sport")
 
@@ -46,8 +50,11 @@ class League(Base):
     id          = Column(Integer, primary_key=True)
     name        = Column(String, nullable=False)           # e.g. "The Boys 2026"
     season_year = Column(Integer, nullable=False)
+    is_default  = Column(Boolean, nullable=False, default=False)   # the league shown when none is chosen
+    is_archived = Column(Boolean, nullable=False, default=False)   # hidden from the league switcher
 
     drafters = relationship("Drafter", back_populates="league")
+    sports   = relationship("Sport", back_populates="league")
 
 
 class Drafter(Base):
@@ -168,3 +175,13 @@ class SeasonArchive(Base):
     season_year = Column(Integer, nullable=False)
     archived_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     data        = Column(JSON, nullable=False)
+
+
+class AppSetting(Base):
+    """Small site-wide settings editable from the admin pages (e.g. the phone relay address)."""
+    __tablename__ = "app_settings"
+
+    key        = Column(String, primary_key=True)
+    value      = Column(String)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),
+                        onupdate=lambda: datetime.now(timezone.utc))

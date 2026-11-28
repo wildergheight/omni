@@ -26,10 +26,14 @@
       onsubmit="return confirm('Archive the current results for this league?')">
     <select name="league_id" class="input-sm">
       {% for league in leagues %}
-        <option value="{{ league.id }}">{{ league.name }} ({{ league.season_year }})</option>
+        <option value="{{ league.id }}" {% if league.id == selected_league_id %}selected{% endif %}>{{ league.name }} ({{ league.season_year }}){% if league.is_archived %} — retired{% endif %}</option>
       {% endfor %}
     </select>
     <input type="text" name="label" placeholder="Label (optional)" class="input-sm">
+    <label style="display:flex;align-items:center;gap:0.4rem;font-size:0.75rem;color:var(--muted)">
+      <input type="checkbox" name="retire" value="1" style="accent-color:var(--accent)">
+      Also retire this league (hide it and make the newest remaining league the default)
+    </label>
     <button type="submit" class="btn">Archive Season</button>
   </form>
 </div>

@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 import models
 from database import get_db
 from routes import is_admin, OMNI_PLACEMENT_POINTS, templates
+from leagues import resolve_league
+from season import retire_league
 
 router = APIRouter()
 
@@ -37,7 +39,7 @@ def build_snapshot(league: models.League, db: Session) -> dict:
     placed = {}        # team_id -> (placement, points) for every top-8 finisher
     sports_out = []
 
-    for sport in db.query(models.Sport).order_by(models.Sport.name).all():
+    for sport in db.query(models.Sport).filter_by(league_id=league.id).order_by(models.Sport.name).all():
         rows = db.query(models.Result).filter_by(sport_id=sport.id).all()
 
         if sport.slug == "tennis" and any(not r.is_finalized for r in rows):
@@ -110,10 +112,12 @@ def admin_archive_page(request: Request, db: Session = Depends(get_db)):
         .order_by(models.SeasonArchive.archived_at.desc())
         .all()
     )
+    current = resolve_league(request, db)
     return templates.TemplateResponse(request=request, name="admin_archive.html", context={
         "request":  request,
         "leagues":  leagues,
         "archives": archives,
+        "selected_league_id": current.id if current else None,
         "active":   "admin",
     })
 
@@ -123,6 +127,7 @@ def admin_create_archive(
     request: Request,
     league_id: int = Form(...),
     label: str = Form(""),
+    retire: str = Form(""),
     db: Session = Depends(get_db),
 ):
     if not is_admin(request):
@@ -141,6 +146,10 @@ def admin_create_archive(
     )
     db.add(archive)
     db.commit()
+    if retire:
+        # hide the finished league and hand "default" to the newest remaining one
+        retire_league(db, league)
+        db.commit()
     return RedirectResponse(url=f"/history/{archive.id}", status_code=303)
 
 

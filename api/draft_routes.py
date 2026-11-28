@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session, joinedload
 import models
 import notify
 from database import SessionLocal, get_db
+from leagues import resolve_league
 from routes import is_admin, templates
+from sqlalchemy import and_, or_
 
 router = APIRouter()
 
@@ -20,11 +22,16 @@ COOKIE = "draft_token"
 
 
 def _draft_tab_visible() -> bool:
-    """Used by base.html to decide whether to show the Draft nav link."""
+    """Used by base.html: show the Draft nav link if any active (non-retired) league has a visible draft."""
     db = SessionLocal()
     try:
-        d = db.query(models.Draft).filter_by(league_id=LEAGUE_ID).first()
-        return bool(d and d.visible)
+        row = (
+            db.query(models.Draft.id)
+            .join(models.League, models.Draft.league_id == models.League.id)
+            .filter(models.Draft.visible.is_(True), models.League.is_archived.is_(False))
+            .first()
+        )
+        return row is not None
     except Exception:
         return False
     finally:
@@ -33,7 +40,41 @@ def _draft_tab_visible() -> bool:
 
 templates.env.globals["draft_tab_visible"] = _draft_tab_visible
 
-LEAGUE_ID = 1  # the rest of the site hardcodes league 1 too
+STATUS_RANK = {"live": 0, "setup": 1, "complete": 2}
+
+
+def default_draft(db: Session, admin: bool = False):
+    """
+    The draft /draft shows when nothing says which league it's for: a live draft first, then one
+    that hasn't started, then finished ones; the newest league wins ties. Retired leagues are skipped.
+    """
+    q = (
+        db.query(models.Draft)
+        .join(models.League, models.Draft.league_id == models.League.id)
+        .filter(models.League.is_archived.is_(False))
+    )
+    if not admin:
+        q = q.filter(models.Draft.visible.is_(True))
+    drafts = q.all()
+    if not drafts:
+        return None
+    return min(drafts, key=lambda d: (STATUS_RANK.get(d.status, 3), -d.league_id))
+
+
+def pick_draft(request: Request, db: Session, viewer, admin: bool):
+    """Which draft is this /draft request about?
+    explicit ?league=  ->  the viewer's own league if its draft isn't finished  ->  the default draft."""
+    raw = request.query_params.get("league")
+    if raw and raw.isdigit():
+        d = get_draft(db, int(raw))
+        if d:
+            return d
+    if viewer:
+        d = get_draft(db, viewer.league_id)
+        if d and d.status != "complete" and (d.visible or admin):
+            return d
+    return default_draft(db, admin)
+
 
 ERRORS = {
     "order":  "Positions must be each number from 1 to the number of drafters, with no repeats.",
@@ -52,25 +93,34 @@ ERRORS = {
     "noaccess":    "Open your personal link first so we know who you are.",
     "notest":   "Set COMMISSIONER_PHONE in .env to use the test button.",
     "testfail": "The test message failed. See the message log below for the error.",
+    "relay_bad":  "Enter the phone's IP address or hostname (optionally with :port), or a full http:// URL.",
+    "relay_down": "Couldn't reach the phone relay. Check the phone is on, the SMS Gateway server is started, and Tailscale is connected.",
 }
 
 OKS = {
     "test_sent": "Test message handed to Telegram. Check your phone.",
     "resent":    "Message queued to resend.",
     "cleared":   "Message log cleared.",
+    "relay_saved": "Phone relay address saved.",
+    "relay_reset": "Phone relay address cleared; using the default from .env.",
+    "relay_up":    "The phone relay is reachable.",
 }
 
 
-def back(error: str | None = None, ok: str | None = None):
-    url = "/admin/draft"
+def back(error: str | None = None, ok: str | None = None, league_id: int | None = None):
+    params = []
+    if league_id:
+        params.append(f"league={league_id}")
     if error:
-        url += f"?error={error}"
+        params.append(f"error={error}")
     elif ok:
-        url += f"?ok={ok}"
+        params.append(f"ok={ok}")
+    url = "/admin/draft" + ("?" + "&".join(params) if params else "")
     return RedirectResponse(url=url, status_code=303)
 
-def get_draft(db: Session, lock: bool = False):
-    q = db.query(models.Draft).filter_by(league_id=LEAGUE_ID)
+
+def get_draft(db: Session, league_id: int, lock: bool = False):
+    q = db.query(models.Draft).filter_by(league_id=league_id)
     if lock:
         q = q.with_for_update()
     return q.first()
@@ -99,12 +149,12 @@ def admin_draft_page(request: Request, error: str = None, ok: str = None, db: Se
     if not is_admin(request):
         return RedirectResponse(url="/admin/login")
 
-    league = db.query(models.League).filter_by(id=LEAGUE_ID).first()
+    league = resolve_league(request, db)
     if not league:
         return HTMLResponse("<h1>No league found</h1>")
 
     drafters = (
-        db.query(models.Drafter).filter_by(league_id=LEAGUE_ID)
+        db.query(models.Drafter).filter_by(league_id=league.id)
         .order_by(models.Drafter.id).all()
     )
 
@@ -118,7 +168,7 @@ def admin_draft_page(request: Request, error: str = None, ok: str = None, db: Se
     if changed:
         db.commit()
 
-    draft = get_draft(db)
+    draft = get_draft(db, league.id)
     position = {}
     rounds = []
     if draft and draft.slots:
@@ -129,9 +179,18 @@ def admin_draft_page(request: Request, error: str = None, ok: str = None, db: Se
         for i, s in enumerate(by_round[1], start=1):
             position[s.drafter_id] = i
 
+    # this league's messages (plus commissioner tests, which belong to no league)
     notifications = (
         db.query(models.Notification)
         .options(joinedload(models.Notification.drafter))
+        .outerjoin(models.Drafter, models.Notification.drafter_id == models.Drafter.id)
+        .outerjoin(models.DraftSlot, models.Notification.slot_id == models.DraftSlot.id)
+        .outerjoin(models.Draft, models.DraftSlot.draft_id == models.Draft.id)
+        .filter(or_(
+            models.Drafter.league_id == league.id,
+            models.Draft.league_id == league.id,
+            and_(models.Notification.drafter_id.is_(None), models.Notification.slot_id.is_(None)),
+        ))
         .order_by(models.Notification.id.desc())
         .limit(50)
         .all()
@@ -140,6 +199,7 @@ def admin_draft_page(request: Request, error: str = None, ok: str = None, db: Se
     context = {
         "request":  request,
         "league":   league,
+        "leagues":  db.query(models.League).order_by(models.League.id).all(),
         "draft":    draft,
         "drafters": drafters,
         "position": position,
@@ -149,6 +209,7 @@ def admin_draft_page(request: Request, error: str = None, ok: str = None, db: Se
         "ok":            OKS.get(ok),
         "notifications": notifications,
         "notify_enabled": notify.NOTIFY_ENABLED,
+        "relay":          notify.relay_status(db),
     }
     return templates.TemplateResponse(request=request, name="admin_draft.html", context=context)
 
@@ -162,13 +223,16 @@ def admin_draft_settings(
 ):
     if not is_admin(request):
         return RedirectResponse(url="/admin/login")
+    league = resolve_league(request, db)
+    if not league:
+        return RedirectResponse(url="/admin")
 
     rounds = max(1, min(rounds, 30))
     hours_per_pick = max(1, min(hours_per_pick, 72))
 
-    draft = get_draft(db)
+    draft = get_draft(db, league.id)
     if not draft:
-        db.add(models.Draft(league_id=LEAGUE_ID, rounds=rounds, hours_per_pick=hours_per_pick))
+        db.add(models.Draft(league_id=league.id, rounds=rounds, hours_per_pick=hours_per_pick))
     else:
         draft.hours_per_pick = hours_per_pick          # fine to change while live
         if draft.status == "setup" and rounds != draft.rounds:
@@ -176,74 +240,86 @@ def admin_draft_settings(
             if draft.slots:                            # keep the order, rebuild for new round count
                 regenerate_slots(draft, current_order(draft), db)
     db.commit()
-    return back()
+    return back(league_id=league.id)
 
 
 @router.post("/admin/draft/order")
 async def admin_draft_order(request: Request, db: Session = Depends(get_db)):
     if not is_admin(request):
         return RedirectResponse(url="/admin/login")
-    draft = get_draft(db)
+    league = resolve_league(request, db)
+    if not league:
+        return RedirectResponse(url="/admin")
+    draft = get_draft(db, league.id)
     if not draft:
-        return back("nodraft")
+        return back("nodraft", league_id=league.id)
     if draft.status != "setup":
-        return back("locked")
+        return back("locked", league_id=league.id)
 
-    drafters = db.query(models.Drafter).filter_by(league_id=LEAGUE_ID).all()
+    drafters = db.query(models.Drafter).filter_by(league_id=league.id).all()
     form = await request.form()
     try:
         positions = {d.id: int(form.get(f"pos_{d.id}")) for d in drafters}
     except (TypeError, ValueError):
-        return back("order")
+        return back("order", league_id=league.id)
     if sorted(positions.values()) != list(range(1, len(drafters) + 1)):
-        return back("order")
+        return back("order", league_id=league.id)
 
     order_ids = sorted(positions, key=positions.get)
     regenerate_slots(draft, order_ids, db)
     db.commit()
-    return back()
+    return back(league_id=league.id)
 
 
 @router.post("/admin/draft/randomize")
 def admin_draft_randomize(request: Request, db: Session = Depends(get_db)):
     if not is_admin(request):
         return RedirectResponse(url="/admin/login")
-    draft = get_draft(db)
+    league = resolve_league(request, db)
+    if not league:
+        return RedirectResponse(url="/admin")
+    draft = get_draft(db, league.id)
     if not draft:
-        return back("nodraft")
+        return back("nodraft", league_id=league.id)
     if draft.status != "setup":
-        return back("locked")
+        return back("locked", league_id=league.id)
 
-    ids = [d.id for d in db.query(models.Drafter).filter_by(league_id=LEAGUE_ID).all()]
+    ids = [d.id for d in db.query(models.Drafter).filter_by(league_id=league.id).all()]
     random.shuffle(ids)
     regenerate_slots(draft, ids, db)
     db.commit()
-    return back()
+    return back(league_id=league.id)
 
 
 @router.post("/admin/draft/visibility")
 def admin_draft_visibility(request: Request, db: Session = Depends(get_db)):
     if not is_admin(request):
         return RedirectResponse(url="/admin/login")
-    draft = get_draft(db)
+    league = resolve_league(request, db)
+    if not league:
+        return RedirectResponse(url="/admin")
+    draft = get_draft(db, league.id)
     if not draft:
-        return back("nodraft")
+        return back("nodraft", league_id=league.id)
     draft.visible = not draft.visible
     db.commit()
-    return back()
+    return back(league_id=league.id)
 
 
 @router.post("/admin/draft/start")
 def admin_draft_start(request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
     if not is_admin(request):
         return RedirectResponse(url="/admin/login")
-    draft = get_draft(db)
+    league = resolve_league(request, db)
+    if not league:
+        return RedirectResponse(url="/admin")
+    draft = get_draft(db, league.id)
     if not draft:
-        return back("nodraft")
+        return back("nodraft", league_id=league.id)
     if not draft.slots:
-        return back("slots")
+        return back("slots", league_id=league.id)
     if draft.status != "setup":
-        return back("locked")
+        return back("locked", league_id=league.id)
 
     now = datetime.now(timezone.utc)
     draft.status = "live"
@@ -252,20 +328,23 @@ def admin_draft_start(request: Request, background: BackgroundTasks, db: Session
     notify.queue_on_clock(db, draft, draft.slots[0])
     db.commit()
     background.add_task(notify.deliver_pending)
-    return back()
+    return back(league_id=league.id)
 
 
 @router.post("/admin/draft/reset")
 def admin_draft_reset(request: Request, db: Session = Depends(get_db)):
     if not is_admin(request):
         return RedirectResponse(url="/admin/login")
-    draft = get_draft(db)
+    league = resolve_league(request, db)
+    if not league:
+        return RedirectResponse(url="/admin")
+    draft = get_draft(db, league.id)
     if draft:
         if any(s.team_id for s in draft.slots):
-            return back("picks")
+            return back("picks", league_id=league.id)
         db.delete(draft)   # slots are removed by the cascade
         db.commit()
-    return back()
+    return back(league_id=league.id)
 
 
 @router.post("/admin/drafters/{drafter_id}/phone")
@@ -278,17 +357,19 @@ def admin_drafter_phone(
     if not is_admin(request):
         return RedirectResponse(url="/admin/login")
 
+    drafter = db.query(models.Drafter).filter_by(id=drafter_id).first()
+    if not drafter:
+        return RedirectResponse(url="/admin", status_code=303)
+
     digits = re.sub(r"\D", "", phone)
     if len(digits) == 11 and digits.startswith("1"):
         digits = digits[1:]
     if digits and len(digits) != 10:
-        return back("phone")
+        return back("phone", league_id=drafter.league_id)
 
-    drafter = db.query(models.Drafter).filter_by(id=drafter_id).first()
-    if drafter:
-        drafter.phone = digits or None
-        db.commit()
-    return back()
+    drafter.phone = digits or None
+    db.commit()
+    return back(league_id=drafter.league_id)
 
 # ───────────────────────── Phase 2: drafter-facing page ─────────────────────────
 
@@ -296,7 +377,7 @@ def get_viewer(request: Request, db: Session):
     token = request.cookies.get(COOKIE)
     if not token:
         return None
-    return db.query(models.Drafter).filter_by(access_token=token, league_id=LEAGUE_ID).first()
+    return db.query(models.Drafter).filter_by(access_token=token).first()   # token is unique; it implies the league
 
 
 def first_open(slots):
@@ -314,12 +395,12 @@ def fmt_duration(td) -> str:
 def coverage(db: Session, draft, drafter_id: int):
     """Sports this drafter still has no team in, and how many unpicked slots they have left
     (including the one currently on the clock, if it's theirs)."""
-    sports = db.query(models.Sport).order_by(models.Sport.name).all()
+    sports = db.query(models.Sport).filter_by(league_id=draft.league_id).order_by(models.Sport.name).all()
     covered = {
         sid for (sid,) in
         db.query(models.Team.sport_id)
         .join(models.Pick, models.Pick.team_id == models.Team.id)
-        .filter(models.Pick.drafter_id == drafter_id, models.Pick.league_id == LEAGUE_ID)
+        .filter(models.Pick.drafter_id == drafter_id, models.Pick.league_id == draft.league_id)
     }
     needed = [s for s in sports if s.id not in covered]
     slots_left = (
@@ -334,7 +415,7 @@ def recompute_flex(db: Session, drafter_id: int):
     """A drafter's first team in each sport is a regular pick; extras are flex."""
     picks = (
         db.query(models.Pick)
-        .filter_by(drafter_id=drafter_id, league_id=LEAGUE_ID)
+        .filter_by(drafter_id=drafter_id)          # a drafter belongs to one league, so this is that league's picks
         .order_by(models.Pick.pick_number)
         .all()
     )
@@ -356,9 +437,9 @@ def make_pick(db: Session, draft, team_id: int, acting_drafter_id: int | None):
         return "notyourturn"
 
     team = db.get(models.Team, team_id)
-    if not team:
+    if not team or team.sport.league_id != draft.league_id:      # must be one of THIS league's teams
         return "badteam"
-    if db.query(models.Pick).filter_by(league_id=LEAGUE_ID, team_id=team_id).first():
+    if db.query(models.Pick).filter_by(league_id=draft.league_id, team_id=team_id).first():
         return "taken"
 
     # coverage rule: after this pick, the sports still needed must fit in the picks still left
@@ -369,7 +450,7 @@ def make_pick(db: Session, draft, team_id: int, acting_drafter_id: int | None):
 
     now = datetime.now(timezone.utc)
     db.add(models.Pick(
-        drafter_id=slot.drafter_id, team_id=team.id, league_id=LEAGUE_ID,
+        drafter_id=slot.drafter_id, team_id=team.id, league_id=draft.league_id,
         pick_number=slot.pick_number, is_flex=False,
     ))
     db.flush()                       # autoflush is off, so flush before recompute
@@ -396,19 +477,21 @@ def draft_page(
 ):
     # Personal link: remember who this is, then clean the URL
     if d:
-        drafter = db.query(models.Drafter).filter_by(access_token=d, league_id=LEAGUE_ID).first()
+        drafter = db.query(models.Drafter).filter_by(access_token=d).first()
         resp = RedirectResponse(url="/draft" if drafter else "/draft?error=link", status_code=303)
         if drafter:
             resp.set_cookie(COOKIE, d, httponly=True, max_age=60 * 60 * 24 * 365, samesite="lax")
         return resp
 
-    draft = get_draft(db)
     admin = is_admin(request)
+    viewer = get_viewer(request, db)
+    draft = pick_draft(request, db, viewer, admin)
     if not draft or (not draft.visible and not admin):
         return RedirectResponse(url="/standings")
 
-    league = db.query(models.League).filter_by(id=LEAGUE_ID).first()
-    viewer = get_viewer(request, db)
+    league = db.get(models.League, draft.league_id)
+    if viewer and viewer.league_id != draft.league_id:
+        viewer = None          # their personal link belongs to a different league's draft
 
     slots = (
         db.query(models.DraftSlot)
@@ -448,15 +531,20 @@ def draft_page(
         })
 
     # Teams grouped by sport, with who took them
-    sports = db.query(models.Sport).order_by(models.Sport.name).all()
-    teams = db.query(models.Team).order_by(models.Team.name).all()
+    sports = db.query(models.Sport).filter_by(league_id=league.id).order_by(models.Sport.name).all()
+    teams = (
+        db.query(models.Team)
+        .filter(models.Team.sport_id.in_([sp.id for sp in sports]))
+        .order_by(models.Team.name)
+        .all()
+    )
     picks = (
         db.query(models.Pick)
         .options(
             joinedload(models.Pick.team).joinedload(models.Team.sport),
             joinedload(models.Pick.drafter),
         )
-        .filter_by(league_id=LEAGUE_ID)
+        .filter_by(league_id=league.id)
         .all()
     )
     taken_by = {p.team_id: p.drafter.name for p in picks}
@@ -470,7 +558,7 @@ def draft_page(
             pool[t.sport_id]["left"] += 1
 
     # Rosters (replaces the Results sheet), in draft order
-    drafters = db.query(models.Drafter).filter_by(league_id=LEAGUE_ID).all()
+    drafters = db.query(models.Drafter).filter_by(league_id=league.id).all()
     order = [s.drafter_id for s in slots if s.round == 1]
     rank = {did: i for i, did in enumerate(order)}
     drafters.sort(key=lambda x: rank.get(x.id, 99))
@@ -549,9 +637,10 @@ def draft_page(
 
 
 @router.get("/draft/state")
-def draft_state(db: Session = Depends(get_db)):
-    """Tiny endpoint the page polls to know when to refresh."""
-    draft = get_draft(db)
+def draft_state(request: Request, league_id: int = None, db: Session = Depends(get_db)):
+    """Tiny endpoint the page polls to know when to refresh. (league_id, not league, so polling
+    never changes the site-wide league cookie.)"""
+    draft = get_draft(db, league_id) if league_id else default_draft(db, is_admin(request))
     if not draft:
         return JSONResponse({"version": "none"})
     picked = (
@@ -562,47 +651,63 @@ def draft_state(db: Session = Depends(get_db)):
     return JSONResponse({"version": f"{draft.status}:{picked}"})
 
 
+def draft_url(league_id: int, admin: bool, error: str | None = None, ok: str | None = None) -> str:
+    """Where to send someone after a pick. Only the admin's link names the league (drafters land on
+    their own league's draft automatically, and naming it would switch their whole site view)."""
+    params = []
+    if admin:
+        params.append(f"league={league_id}")
+    if error:
+        params.append(f"error={error}")
+    elif ok:
+        params.append(f"ok={ok}")
+    return "/draft" + ("?" + "&".join(params) if params else "")
+
+
 @router.post("/draft/pick")
 def draft_pick(request: Request, background: BackgroundTasks,
-               team_id: int = Form(...), db: Session = Depends(get_db)):
+               team_id: int = Form(...), league_id: int = Form(...), db: Session = Depends(get_db)):
     admin = is_admin(request)
     viewer = get_viewer(request, db)
-    if not admin and not viewer:
+    if not admin and (not viewer or viewer.league_id != league_id):
         return RedirectResponse(url="/draft?error=noaccess", status_code=303)
 
-    draft = get_draft(db, lock=True)       # row lock: picks are processed one at a time
+    draft = get_draft(db, league_id, lock=True)       # row lock: picks are processed one at a time
     if not draft or (not draft.visible and not admin):
         return RedirectResponse(url="/standings", status_code=303)
 
     err = make_pick(db, draft, team_id, None if admin else viewer.id)
     if err:
         db.rollback()
-        return RedirectResponse(url=f"/draft?error={err}", status_code=303)
+        return RedirectResponse(url=draft_url(league_id, admin, error=err), status_code=303)
     try:
         db.commit()
     except IntegrityError:                 # backstop: the unique (league, team) constraint
         db.rollback()
-        return RedirectResponse(url="/draft?error=taken", status_code=303)
+        return RedirectResponse(url=draft_url(league_id, admin, error="taken"), status_code=303)
     background.add_task(notify.deliver_pending)
-    return RedirectResponse(url="/draft?ok=1", status_code=303)
+    return RedirectResponse(url=draft_url(league_id, admin, ok="1"), status_code=303)
 
 
 @router.post("/admin/draft/undo")
 def admin_draft_undo(request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
     if not is_admin(request):
         return RedirectResponse(url="/admin/login")
-    draft = get_draft(db, lock=True)
+    league = resolve_league(request, db)
+    if not league:
+        return RedirectResponse(url="/admin")
+    draft = get_draft(db, league.id, lock=True)
     if not draft:
-        return back("nodraft")
+        return back("nodraft", league_id=league.id)
 
     done = [s for s in draft.slots if s.team_id is not None]
     if not done:
-        return back("nopicks")
+        return back("nopicks", league_id=league.id)
     last = done[-1]
     now = datetime.now(timezone.utc)
 
     db.query(models.Pick).filter_by(
-        league_id=LEAGUE_ID, team_id=last.team_id, drafter_id=last.drafter_id
+        league_id=league.id, team_id=last.team_id, drafter_id=last.drafter_id
     ).delete()
 
     nxt = next((s for s in draft.slots if s.pick_number > last.pick_number), None)
@@ -623,7 +728,7 @@ def admin_draft_undo(request: Request, background: BackgroundTasks, db: Session 
     notify.queue_on_clock(db, draft, last)     # they're back on the clock
     db.commit()
     background.add_task(notify.deliver_pending)
-    return back()
+    return back(league_id=league.id)
 
 @router.get("/draft/logout")
 def draft_logout():
@@ -635,8 +740,11 @@ def draft_logout():
 def admin_test_message(request: Request, db: Session = Depends(get_db)):
     if not is_admin(request):
         return RedirectResponse(url="/admin/login")
+    league = resolve_league(request, db)
+    if not league:
+        return RedirectResponse(url="/admin")
     if not notify.COMMISSIONER_PHONE:
-        return back("notest")
+        return back("notest", league_id=league.id)
 
     n = models.Notification(
         kind="test", channel="sms", to_phone=notify.COMMISSIONER_PHONE,
@@ -646,7 +754,7 @@ def admin_test_message(request: Request, db: Session = Depends(get_db)):
     db.flush()
     notify.send_one(n)
     db.commit()
-    return back(ok="test_sent") if n.status == "sent" else back("testfail")
+    return back(ok="test_sent", league_id=league.id) if n.status == "sent" else back("testfail", league_id=league.id)
 
 
 @router.post("/admin/draft/messages/{notification_id}/resend")
@@ -654,6 +762,9 @@ def admin_resend_message(notification_id: int, request: Request, background: Bac
                          db: Session = Depends(get_db)):
     if not is_admin(request):
         return RedirectResponse(url="/admin/login")
+    league = resolve_league(request, db)
+    if not league:
+        return RedirectResponse(url="/admin")
     n = db.get(models.Notification, notification_id)
     if n:
         db.add(models.Notification(
@@ -664,14 +775,45 @@ def admin_resend_message(notification_id: int, request: Request, background: Bac
         ))
         db.commit()
         background.add_task(notify.deliver_pending)
-    return back(ok="resent")
+    return back(ok="resent", league_id=league.id)
+
+@router.post("/admin/draft/relay")
+def admin_relay_save(request: Request, relay: str = Form(""), db: Session = Depends(get_db)):
+    """Set (or, if blank, clear) the phone relay address used for draft texts. Site-wide, not per league."""
+    if not is_admin(request):
+        return RedirectResponse(url="/admin/login")
+    league = resolve_league(request, db)
+    if not league:
+        return RedirectResponse(url="/admin")
+    relay = relay.strip()
+    if relay and not notify.valid_relay_input(relay):
+        return back("relay_bad", league_id=league.id)
+    notify.set_setting(db, notify.RELAY_KEY, relay)
+    db.commit()
+    return back(ok="relay_saved" if relay else "relay_reset", league_id=league.id)
+
+
+@router.post("/admin/draft/relay/check")
+def admin_relay_check(request: Request, db: Session = Depends(get_db)):
+    """Quick connectivity check: can the server open a connection to the phone right now?"""
+    if not is_admin(request):
+        return RedirectResponse(url="/admin/login")
+    league = resolve_league(request, db)
+    if not league:
+        return RedirectResponse(url="/admin")
+    up, _detail = notify.relay_reachable(db)
+    return back(ok="relay_up", league_id=league.id) if up else back("relay_down", league_id=league.id)
+
 
 @router.post("/admin/draft/messages/clear")
 def admin_clear_messages(request: Request, db: Session = Depends(get_db)):
     if not is_admin(request):
         return RedirectResponse(url="/admin/login")
+    league = resolve_league(request, db)
+    if not league:
+        return RedirectResponse(url="/admin")
     db.query(models.Notification).filter(
         models.Notification.status != "pending"
     ).delete(synchronize_session=False)
     db.commit()
-    return back(ok="cleared")
+    return back(ok="cleared", league_id=league.id)

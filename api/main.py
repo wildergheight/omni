@@ -10,6 +10,7 @@ from routes import router
 from notify import run_draft_tick
 from draft_routes import router as draft_router
 from archive import router as archive_router
+from admin_seasons import router as admin_seasons_router
 
 # This creates all tables on startup if they don't exist yet
 Base.metadata.create_all(bind=engine)
@@ -19,6 +20,17 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 app.include_router(router)
 app.include_router(draft_router)
 app.include_router(archive_router)
+app.include_router(admin_seasons_router)
+
+
+@app.middleware("http")
+async def remember_league(request, call_next):
+    """Remember a ?league=ID choice so the whole site stays on that league."""
+    response = await call_next(request)
+    raw = request.query_params.get("league")
+    if raw and raw.isdigit():
+        response.set_cookie("omni_league", raw, max_age=60 * 60 * 24 * 365, samesite="lax")
+    return response
 
 
 @app.get("/")

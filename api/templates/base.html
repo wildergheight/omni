@@ -33,6 +33,15 @@
   });
 })();
 </script>
+<script>
+// League switcher. (Kept as a named function rather than inline in onchange: inside an inline
+// handler, `URL` resolves to document.URL (a string) and `new URL(...)` throws.)
+function switchLeague(id) {
+  const u = new URL(location.href);
+  u.searchParams.set('league', id);
+  location.href = u.toString();
+}
+</script>
 <body>
   <nav>
     <a href="/" class="logo">Omni Fantasy</a>
@@ -43,7 +52,29 @@
     {% if draft_tab_visible() %}<a href="/draft" {% if active == 'draft' %}class="active"{% endif %}>Draft</a>{% endif %}
     <a href="/admin" {% if active == 'admin' %}class="active"{% endif %}>Admin</a>
   </nav>
+  <script>
+    // On narrow screens the nav scrolls sideways; bring the current page's link into view
+    // (otherwise opening Admin or Draft would leave you looking at an unrelated part of the bar).
+    (function () {
+      var nav = document.querySelector('nav');
+      var a = nav && nav.querySelector('a.active');
+      if (a) nav.scrollLeft = a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2;
+    })();
+  </script>
   <div class="container">
+    {% if league_switch and league %}
+    {% set choices = league_choices(league.id) %}
+    {% if choices|length > 1 %}
+    <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:1.25rem">
+      <span style="font-size:0.7rem;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase">League</span>
+      <select class="input-sm" onchange="switchLeague(this.value)">
+        {% for c in choices %}
+        <option value="{{ c.id }}" {% if c.id == league.id %}selected{% endif %}>{{ c.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    {% endif %}
     {% block content %}{% endblock %}
   </div>
 </body>

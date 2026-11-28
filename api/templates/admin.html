@@ -12,15 +12,39 @@
 </div>
 <div class="page-subtitle">League management</div>
 
-<div style="margin-bottom:1.5rem">
-  <a href="/admin/draft" class="btn-sm" style="text-decoration:none">Draft Setup →</a>
+{% if notice %}
+<div style="font-size:0.8rem;margin-bottom:1rem;padding:0.5rem 0.75rem;border-radius:4px;
+    {% if kind == 'error' %}color:var(--red);background:#7f1d1d22;border:1px solid #7f1d1d
+    {% else %}color:var(--green);background:#14532d44;border:1px solid #14532d{% endif %}">{{ notice }}</div>
+{% endif %}
+
+{% if league %}
+<!-- ── Which league am I managing? ── -->
+<div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:1rem;flex-wrap:wrap">
+  <span style="font-size:0.7rem;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase">Managing</span>
+  <select class="input-sm" onchange="location.href='/admin?league=' + this.value">
+    {% for l in leagues %}
+    <option value="{{ l.id }}" {% if l.id == league.id %}selected{% endif %}>
+      {{ l.name }} ({{ l.season_year }}){% if l.is_archived %} — retired{% endif %}
+    </option>
+    {% endfor %}
+  </select>
+  {% if league.is_default %}<span class="badge badge-complete">Default</span>{% endif %}
+  {% if league.is_archived %}<span class="badge badge-pending">Retired</span>{% endif %}
+</div>
+
+<div style="margin-bottom:1.5rem;display:flex;gap:0.5rem;flex-wrap:wrap">
+  <a href="/admin/draft?league={{ league.id }}" class="btn-sm" style="text-decoration:none">Draft Setup →</a>
+  <a href="/admin/teams?league={{ league.id }}" class="btn-sm" style="text-decoration:none">Edit Teams →</a>
+  <a href="/admin/archive?league={{ league.id }}" class="btn-sm" style="text-decoration:none">Season Archive →</a>
+  <a href="/standings?league={{ league.id }}" class="btn-sm" style="text-decoration:none">View site →</a>
 </div>
 
 <!-- ── Sports ── -->
 <div style="margin-bottom:2rem">
   <div style="font-family:var(--font-display);font-size:1.1rem;font-weight:600;
       letter-spacing:0.04em;text-transform:uppercase;margin-bottom:0.75rem">
-    Sports
+    Sports &mdash; {{ league.name }}
   </div>
   <div class="table-wrap">
     <table>
@@ -40,7 +64,13 @@
               {{ sport.name }}
             </span>
           </td>
-          <td style="color:var(--muted);font-size:0.85rem">{{ sport.season_year }}</td>
+          <td>
+            <form method="post" action="/admin/sports/{{ sport.id }}/season" style="display:flex;gap:0.3rem">
+              <input type="number" name="season_year" value="{{ sport.season_year }}"
+                  class="input-sm" style="width:5rem">
+              <button type="submit" class="btn-sm">Set</button>
+            </form>
+          </td>
           <td>
             {% if sport.is_complete %}
               <span class="badge badge-complete">Complete</span>
@@ -50,14 +80,14 @@
           </td>
           <td>
             <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
-              <form method="post" action="/admin/ingest/{{ sport.slug }}">
+              <form method="post" action="/admin/ingest/{{ sport.id }}">
                 <button type="submit" class="btn-sm">↻ Ingest</button>
               </form>
-              <form method="post" action="/admin/results/clear/{{ sport.slug }}"
-                  onsubmit="return confirm('Clear all results for {{ sport.name }}?')">
+              <form method="post" action="/admin/results/clear/{{ sport.id }}"
+                  onsubmit="return confirm('Clear all results for {{ sport.name }} in {{ league.name }}?')">
                 <button type="submit" class="btn-sm btn-danger">✕ Clear Results</button>
               </form>
-              <form method="post" action="/admin/sports/{{ sport.slug }}/complete">
+              <form method="post" action="/admin/sports/{{ sport.id }}/complete">
                 <button type="submit" class="btn-sm btn-muted">
                   {% if sport.is_complete %}Mark Pending{% else %}Mark Complete{% endif %}
                 </button>
@@ -65,23 +95,25 @@
             </div>
           </td>
         </tr>
+        {% else %}
+        <tr><td colspan="4" class="empty">No sports in this league yet &mdash; click Re-run Seed below.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
   <form method="post" action="/admin/ingest-all" style="margin-top:0.75rem">
+    <input type="hidden" name="league_id" value="{{ league.id }}">
     <button type="submit" class="btn">↻ Ingest All Sports</button>
   </form>
 </div>
 
 <!-- ── Seed Data ── -->
 <form method="post" action="/admin/seed" style="margin-top:0.5rem;margin-bottom:1rem;"
-    onsubmit="return confirm('Re-run seed? This will add any new teams from CSVs without duplicating existing ones.')">
-  <button type="submit" class="btn-sm">↻ Re-run Seed</button>
+    onsubmit="return confirm('Re-run seed for {{ league.name }}? This adds any sports/teams from the CSVs that this league is missing. Teams you removed will come back if they are still in the CSV.')">
+  <input type="hidden" name="league_id" value="{{ league.id }}">
+  <button type="submit" class="btn-sm">↻ Re-run Seed for {{ league.name }}</button>
 </form>
-
-<a href="/admin/archive" class="btn-sm" style="margin-bottom:1rem;display:inline-block">Season Archive</a>
-
+{% endif %}
 
 <!-- ── Leagues ── -->
 <div style="margin-bottom:2rem">
@@ -92,44 +124,92 @@
   <div class="table-wrap" style="margin-bottom:0.75rem">
     <table>
       <thead>
-        <tr><th>Name</th><th>Season</th></tr>
+        <tr><th>Name</th><th>Season</th><th>Status</th><th></th></tr>
       </thead>
       <tbody>
-        {% for league in leagues %}
+        {% for l in leagues %}
         <tr>
-          <td style="font-family:var(--font-display);font-size:1rem">{{ league.name }}</td>
-          <td style="color:var(--muted)">{{ league.season_year }}</td>
+          <td style="font-family:var(--font-display);font-size:1rem">
+            <a href="/admin?league={{ l.id }}" style="color:var(--text);text-decoration:none">{{ l.name }}</a>
+          </td>
+          <td style="color:var(--muted)">{{ l.season_year }}</td>
+          <td>
+            {% if l.is_default %}<span class="badge badge-complete">Default</span>{% endif %}
+            {% if l.is_archived %}<span class="badge badge-pending">Retired</span>{% endif %}
+          </td>
+          <td style="text-align:right">
+            <div style="display:flex;gap:0.5rem;justify-content:flex-end;flex-wrap:wrap">
+              {% if not l.is_default and not l.is_archived %}
+              <form method="post" action="/admin/leagues/{{ l.id }}/default">
+                <button type="submit" class="btn-sm">Make default</button>
+              </form>
+              {% endif %}
+              {% if l.is_archived %}
+              <form method="post" action="/admin/leagues/{{ l.id }}/retire">
+                <button type="submit" class="btn-sm">Reactivate</button>
+              </form>
+              {% else %}
+              <form method="post" action="/admin/leagues/{{ l.id }}/retire"
+                  onsubmit="return confirm('Retire {{ l.name }}? It is hidden from the league switcher and no longer ingested. Its data is kept. Archive its season first if you want a history snapshot.')">
+                <button type="submit" class="btn-sm btn-danger">Retire</button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
         </tr>
         {% else %}
-        <tr><td colspan="2" class="empty">No leagues yet</td></tr>
+        <tr><td colspan="4" class="empty">No leagues yet</td></tr>
         {% endfor %}
       </tbody>
     </table>
+  </div>
+
+  {% if leagues %}
+  <div style="font-size:0.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.4rem">
+    Start New Season (copies sports, teams and drafters)
+  </div>
+  <form method="post" action="/admin/leagues/start-season"
+      style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:flex-end;margin-bottom:1rem"
+      onsubmit="return confirm('Create the new league as a copy of the selected league? Picks and results are not copied.')">
+    <select name="source_league_id" class="input-sm">
+      {% for l in leagues|reverse %}
+      <option value="{{ l.id }}" {% if league and l.id == league.id %}selected{% endif %}>Copy from: {{ l.name }}</option>
+      {% endfor %}
+    </select>
+    <input type="text" name="name" placeholder="New league name" class="input-sm" required>
+    <input type="number" name="season_year" placeholder="Year" class="input-sm" style="width:6rem"
+        value="{{ (leagues|map(attribute='season_year')|max) + 1 }}" required>
+    <button type="submit" class="btn">Start New Season</button>
+  </form>
+  {% endif %}
+
+  <div style="font-size:0.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.4rem">
+    Or create an empty league
   </div>
   <form method="post" action="/admin/leagues"
       style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:flex-end">
     <input type="text" name="name" placeholder="League name" class="input-sm">
     <input type="number" name="season_year" placeholder="Year" class="input-sm" style="width:6rem">
-    <button type="submit" class="btn">+ Create League</button>
+    <button type="submit" class="btn-sm">+ Create League</button>
   </form>
 </div>
 
+{% if league %}
 <!-- ── Drafters ── -->
 <div style="margin-bottom:2rem">
   <div style="font-family:var(--font-display);font-size:1.1rem;font-weight:600;
       letter-spacing:0.04em;text-transform:uppercase;margin-bottom:0.75rem">
-    Drafters
+    Drafters &mdash; {{ league.name }}
   </div>
   <div class="table-wrap" style="margin-bottom:0.75rem">
     <table>
       <thead>
-        <tr><th>Name</th><th>League</th><th></th></tr>
+        <tr><th>Name</th><th></th></tr>
       </thead>
       <tbody>
         {% for drafter in drafters %}
         <tr>
           <td style="font-family:var(--font-display);font-size:1rem">{{ drafter.name }}</td>
-          <td style="color:var(--muted);font-size:0.85rem">{{ drafter.league_id }}</td>
           <td style="text-align:right">
             <div style="display:flex;gap:0.5rem;justify-content:flex-end">
                 <a href="/admin/drafters/{{ drafter.id }}/picks" class="btn-sm">Manage Picks</a>
@@ -141,7 +221,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="3" class="empty">No drafters yet</td></tr>
+        <tr><td colspan="2" class="empty">No drafters yet</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -150,22 +230,20 @@
       style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:flex-end">
     <input type="text" name="name" placeholder="Drafter name" class="input-sm">
     <select name="league_id" class="input-sm">
-      {% for league in leagues %}
-        <option value="{{ league.id }}">{{ league.name }}</option>
+      {% for l in leagues %}
+        <option value="{{ l.id }}" {% if l.id == league.id %}selected{% endif %}>{{ l.name }}</option>
       {% endfor %}
     </select>
     <button type="submit" class="btn">+ Add Drafter</button>
   </form>
 </div>
 
-
-
 <!-- Tennis Section -->
-
+{% if tennis_sport %}
 <div style="margin-bottom:2rem">
   <div style="font-family:var(--font-display);font-size:1.1rem;font-weight:600;
       letter-spacing:0.04em;text-transform:uppercase;margin-bottom:0.75rem">
-    Tennis Results
+    Tennis Results &mdash; {{ league.name }}
   </div>
 
   <form method="post" action="/admin/tennis/result"
@@ -236,10 +314,13 @@
     </div>
     <form method="post" action="/admin/tennis/finalize" style="margin-top:0.75rem"
         onsubmit="return confirm('Finalize tennis standings? This will assign Omni placements 1-8 based on current slam points.')">
+      <input type="hidden" name="sport_id" value="{{ tennis_sport.id }}">
       <button type="submit" class="btn">Finalize Tennis Standings</button>
     </form>
   </div>
   {% endif %}
 </div>
+{% endif %}
+{% endif %}
 
 {% endblock %}

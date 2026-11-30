@@ -7,7 +7,7 @@ def detect_round(notes: list) -> int | None:
         text = text.lower()
         # Must contain "college football playoff" to exclude FCS games
         if "college football playoff" not in text:
-            return None
+            continue                  # not this label: check the game's other labels before giving up
         if "national championship" in text:
             return 4
         if "semifinal" in text:
@@ -20,13 +20,16 @@ def detect_round(notes: list) -> int | None:
 LOSER_PLACEMENT = {2: 5, 3: 3, 4: 2}
 
 
-def fetch_cfb_bracket(omni_season_year: int) -> dict:
+def fetch_cfb_events(omni_season_year: int) -> list:
     """
-    omni_season_year=2026 → ESPN season=2025, playoff games in Jan 2026
+    omni_season_year=2026 -> the 2026 season (ESPN season=2026). Its playoff runs December 2026 to
+    January 2027, so the date anchor is Jan 1 of the NEXT year. (This matches sports.csv and the schedule,
+    where CFB "2026" means the season that starts in fall 2026. To check the parser against real, finished
+    results, use the previous year: 2025 -> the Dec 2025 / Jan 2026 playoff.)
     Uses a date anchor during bowl season to force ESPN to return all postseason events.
     """
-    espn_season  = omni_season_year - 1
-    date_anchor  = f"{omni_season_year}0101"  # Jan 1 of playoff year
+    espn_season = omni_season_year
+    date_anchor = f"{omni_season_year + 1}0101"  # Jan 1 of the year the playoff ends
 
     r = httpx.get(
         "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard",
@@ -40,7 +43,11 @@ def fetch_cfb_bracket(omni_season_year: int) -> dict:
         timeout=10,
     )
     r.raise_for_status()
-    events = r.json().get("events", [])
+    return r.json().get("events", [])
+
+
+def fetch_cfb_bracket(omni_season_year: int) -> dict:
+    events = fetch_cfb_events(omni_season_year)
 
     placements = {}
 

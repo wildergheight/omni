@@ -74,8 +74,8 @@ SPORT_SCHEDULE = {
     },
     "nfl": {
         2026: [
-            {"name": "NFL Playoffs", "start": date(2027, 1, 10), "end": date(2027, 1, 26)},
-            {"name": "Super Bowl", "start": date(2027, 2, 7), "end": date(2027, 2, 7)},
+            {"name": "NFL Playoffs", "start": date(2027, 1, 16), "end": date(2027, 1, 31)},
+            {"name": "Super Bowl", "start": date(2027, 2, 14), "end": date(2027, 2, 14)},
         ],
     },
     "ncaam": {
@@ -85,7 +85,7 @@ SPORT_SCHEDULE = {
     },
     "cfb": {
         2026: [
-            {"name": "CFB Playoff", "start": date(2026, 12, 20), "end": date(2027, 1, 19)},
+            {"name": "CFB Playoff", "start": date(2026, 12, 18), "end": date(2027, 1, 25)},
         ],
     },
     "golf": {
